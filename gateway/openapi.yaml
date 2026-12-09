@@ -1,0 +1,1278 @@
+openapi: 3.0.3
+info:
+  title: Born Registered exchange gateway (mini CamDX, prototype)
+  version: 1.0.0
+paths:
+  /r1/KH-DEMO/GOV/MOI/national-id/identity/verify:
+    post:
+      summary: national-id/identity/verify
+      parameters:
+        - name: X-Road-Client
+          in: header
+          required: true
+          description: Calling member identifier
+          schema:
+            type: string
+        - name: X-Purpose-Code
+          in: header
+          required: true
+          description: Why the data is needed
+          schema:
+            type: string
+        - name: X-Road-Id
+          in: header
+          required: true
+          description: Message UUID
+          schema:
+            type: string
+        - name: X-Road-UserId
+          in: header
+          required: false
+          description: Person or role that triggered the call
+          schema:
+            type: string
+        - name: X-Requested-Fields
+          in: header
+          required: false
+          description: Comma-separated response fields
+          schema:
+            type: string
+        - name: X-BR-Timestamp
+          in: header
+          required: true
+          description: Unix milliseconds; rejected after 60 s
+          schema:
+            type: string
+        - name: X-BR-Nonce
+          in: header
+          required: true
+          description: Single use
+          schema:
+            type: string
+        - name: X-BR-Signature
+          in: header
+          required: true
+          description: Ed25519 signature, base64url
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                national_id: {}
+                birth_event_id: {}
+      responses:
+        "200":
+          description: Filtered response
+        "401":
+          description: Bad signature, stale or replayed
+        "403":
+          description: Denied by policy
+        "429":
+          description: Rate limited
+        "502":
+          description: Provider unreachable
+  /r1/KH-DEMO/GOV/MOI/civil-registry/birth-notifications:
+    post:
+      summary: registry/birth-notifications
+      parameters:
+        - name: X-Road-Client
+          in: header
+          required: true
+          description: Calling member identifier
+          schema:
+            type: string
+        - name: X-Purpose-Code
+          in: header
+          required: true
+          description: Why the data is needed
+          schema:
+            type: string
+        - name: X-Road-Id
+          in: header
+          required: true
+          description: Message UUID
+          schema:
+            type: string
+        - name: X-Road-UserId
+          in: header
+          required: false
+          description: Person or role that triggered the call
+          schema:
+            type: string
+        - name: X-Requested-Fields
+          in: header
+          required: false
+          description: Comma-separated response fields
+          schema:
+            type: string
+        - name: X-BR-Timestamp
+          in: header
+          required: true
+          description: Unix milliseconds; rejected after 60 s
+          schema:
+            type: string
+        - name: X-BR-Nonce
+          in: header
+          required: true
+          description: Single use
+          schema:
+            type: string
+        - name: X-BR-Signature
+          in: header
+          required: true
+          description: Ed25519 signature, base64url
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+                baby_ref: {}
+                baby_name: {}
+                baby_sex: {}
+                born_at: {}
+                weight_grams: {}
+                mother_national_id: {}
+                mother_name: {}
+                mother_dob: {}
+                mother_id_verified: {}
+                father_name: {}
+                village_code: {}
+                facility_code: {}
+                facility_name: {}
+                consent_given: {}
+      responses:
+        "200":
+          description: Filtered response
+        "401":
+          description: Bad signature, stale or replayed
+        "403":
+          description: Denied by policy
+        "429":
+          description: Rate limited
+        "502":
+          description: Provider unreachable
+  /r1/KH-DEMO/GOV/NSAF/family-package/birth-notifications:
+    post:
+      summary: nsaf/birth-notifications
+      parameters:
+        - name: X-Road-Client
+          in: header
+          required: true
+          description: Calling member identifier
+          schema:
+            type: string
+        - name: X-Purpose-Code
+          in: header
+          required: true
+          description: Why the data is needed
+          schema:
+            type: string
+        - name: X-Road-Id
+          in: header
+          required: true
+          description: Message UUID
+          schema:
+            type: string
+        - name: X-Road-UserId
+          in: header
+          required: false
+          description: Person or role that triggered the call
+          schema:
+            type: string
+        - name: X-Requested-Fields
+          in: header
+          required: false
+          description: Comma-separated response fields
+          schema:
+            type: string
+        - name: X-BR-Timestamp
+          in: header
+          required: true
+          description: Unix milliseconds; rejected after 60 s
+          schema:
+            type: string
+        - name: X-BR-Nonce
+          in: header
+          required: true
+          description: Single use
+          schema:
+            type: string
+        - name: X-BR-Signature
+          in: header
+          required: true
+          description: Ed25519 signature, base64url
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+                baby_ref: {}
+                baby_dob: {}
+                commune_code: {}
+                mother_national_id: {}
+      responses:
+        "200":
+          description: Filtered response
+        "401":
+          description: Bad signature, stale or replayed
+        "403":
+          description: Denied by policy
+        "429":
+          description: Rate limited
+        "502":
+          description: Provider unreachable
+  /r1/KH-DEMO/GOV/MOH/immunization/birth-notifications:
+    post:
+      summary: immunization/birth-notifications
+      parameters:
+        - name: X-Road-Client
+          in: header
+          required: true
+          description: Calling member identifier
+          schema:
+            type: string
+        - name: X-Purpose-Code
+          in: header
+          required: true
+          description: Why the data is needed
+          schema:
+            type: string
+        - name: X-Road-Id
+          in: header
+          required: true
+          description: Message UUID
+          schema:
+            type: string
+        - name: X-Road-UserId
+          in: header
+          required: false
+          description: Person or role that triggered the call
+          schema:
+            type: string
+        - name: X-Requested-Fields
+          in: header
+          required: false
+          description: Comma-separated response fields
+          schema:
+            type: string
+        - name: X-BR-Timestamp
+          in: header
+          required: true
+          description: Unix milliseconds; rejected after 60 s
+          schema:
+            type: string
+        - name: X-BR-Nonce
+          in: header
+          required: true
+          description: Single use
+          schema:
+            type: string
+        - name: X-BR-Signature
+          in: header
+          required: true
+          description: Ed25519 signature, base64url
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+                baby_ref: {}
+                baby_dob: {}
+                baby_sex: {}
+                facility_code: {}
+      responses:
+        "200":
+          description: Filtered response
+        "401":
+          description: Bad signature, stale or replayed
+        "403":
+          description: Denied by policy
+        "429":
+          description: Rate limited
+        "502":
+          description: Provider unreachable
+  /r1/KH-DEMO/GOV/MOP/idpoor/households/check:
+    post:
+      summary: idpoor/households/check
+      parameters:
+        - name: X-Road-Client
+          in: header
+          required: true
+          description: Calling member identifier
+          schema:
+            type: string
+        - name: X-Purpose-Code
+          in: header
+          required: true
+          description: Why the data is needed
+          schema:
+            type: string
+        - name: X-Road-Id
+          in: header
+          required: true
+          description: Message UUID
+          schema:
+            type: string
+        - name: X-Road-UserId
+          in: header
+          required: false
+          description: Person or role that triggered the call
+          schema:
+            type: string
+        - name: X-Requested-Fields
+          in: header
+          required: false
+          description: Comma-separated response fields
+          schema:
+            type: string
+        - name: X-BR-Timestamp
+          in: header
+          required: true
+          description: Unix milliseconds; rejected after 60 s
+          schema:
+            type: string
+        - name: X-BR-Nonce
+          in: header
+          required: true
+          description: Single use
+          schema:
+            type: string
+        - name: X-BR-Signature
+          in: header
+          required: true
+          description: Ed25519 signature, base64url
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                national_id: {}
+                birth_event_id: {}
+      responses:
+        "200":
+          description: Filtered response
+        "401":
+          description: Bad signature, stale or replayed
+        "403":
+          description: Denied by policy
+        "429":
+          description: Rate limited
+        "502":
+          description: Provider unreachable
+  /r1/KH-DEMO/GOV/MOI/civil-registry/registration-status:
+    post:
+      summary: registry/registration-status
+      parameters:
+        - name: X-Road-Client
+          in: header
+          required: true
+          description: Calling member identifier
+          schema:
+            type: string
+        - name: X-Purpose-Code
+          in: header
+          required: true
+          description: Why the data is needed
+          schema:
+            type: string
+        - name: X-Road-Id
+          in: header
+          required: true
+          description: Message UUID
+          schema:
+            type: string
+        - name: X-Road-UserId
+          in: header
+          required: false
+          description: Person or role that triggered the call
+          schema:
+            type: string
+        - name: X-Requested-Fields
+          in: header
+          required: false
+          description: Comma-separated response fields
+          schema:
+            type: string
+        - name: X-BR-Timestamp
+          in: header
+          required: true
+          description: Unix milliseconds; rejected after 60 s
+          schema:
+            type: string
+        - name: X-BR-Nonce
+          in: header
+          required: true
+          description: Single use
+          schema:
+            type: string
+        - name: X-BR-Signature
+          in: header
+          required: true
+          description: Ed25519 signature, base64url
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+      responses:
+        "200":
+          description: Filtered response
+        "401":
+          description: Bad signature, stale or replayed
+        "403":
+          description: Denied by policy
+        "429":
+          description: Rate limited
+        "502":
+          description: Provider unreachable
+  /r1/KH-DEMO/GOV/NSAF/family-package/registration-confirmed:
+    post:
+      summary: nsaf/registration-confirmed
+      parameters:
+        - name: X-Road-Client
+          in: header
+          required: true
+          description: Calling member identifier
+          schema:
+            type: string
+        - name: X-Purpose-Code
+          in: header
+          required: true
+          description: Why the data is needed
+          schema:
+            type: string
+        - name: X-Road-Id
+          in: header
+          required: true
+          description: Message UUID
+          schema:
+            type: string
+        - name: X-Road-UserId
+          in: header
+          required: false
+          description: Person or role that triggered the call
+          schema:
+            type: string
+        - name: X-Requested-Fields
+          in: header
+          required: false
+          description: Comma-separated response fields
+          schema:
+            type: string
+        - name: X-BR-Timestamp
+          in: header
+          required: true
+          description: Unix milliseconds; rejected after 60 s
+          schema:
+            type: string
+        - name: X-BR-Nonce
+          in: header
+          required: true
+          description: Single use
+          schema:
+            type: string
+        - name: X-BR-Signature
+          in: header
+          required: true
+          description: Ed25519 signature, base64url
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+                registered_on: {}
+      responses:
+        "200":
+          description: Filtered response
+        "401":
+          description: Bad signature, stale or replayed
+        "403":
+          description: Denied by policy
+        "429":
+          description: Rate limited
+        "502":
+          description: Provider unreachable
+  /r1/KH-DEMO/GOV/NSAF/family-package/family-package/status:
+    post:
+      summary: nsaf/family-package/status
+      parameters:
+        - name: X-Road-Client
+          in: header
+          required: true
+          description: Calling member identifier
+          schema:
+            type: string
+        - name: X-Purpose-Code
+          in: header
+          required: true
+          description: Why the data is needed
+          schema:
+            type: string
+        - name: X-Road-Id
+          in: header
+          required: true
+          description: Message UUID
+          schema:
+            type: string
+        - name: X-Road-UserId
+          in: header
+          required: false
+          description: Person or role that triggered the call
+          schema:
+            type: string
+        - name: X-Requested-Fields
+          in: header
+          required: false
+          description: Comma-separated response fields
+          schema:
+            type: string
+        - name: X-BR-Timestamp
+          in: header
+          required: true
+          description: Unix milliseconds; rejected after 60 s
+          schema:
+            type: string
+        - name: X-BR-Nonce
+          in: header
+          required: true
+          description: Single use
+          schema:
+            type: string
+        - name: X-BR-Signature
+          in: header
+          required: true
+          description: Ed25519 signature, base64url
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+      responses:
+        "200":
+          description: Filtered response
+        "401":
+          description: Bad signature, stale or replayed
+        "403":
+          description: Denied by policy
+        "429":
+          description: Rate limited
+        "502":
+          description: Provider unreachable
+  /r1/KH-DEMO/GOV/MOH/hospital-system/access-log/query:
+    post:
+      summary: hospital/access-log/query
+      parameters:
+        - name: X-Road-Client
+          in: header
+          required: true
+          description: Calling member identifier
+          schema:
+            type: string
+        - name: X-Purpose-Code
+          in: header
+          required: true
+          description: Why the data is needed
+          schema:
+            type: string
+        - name: X-Road-Id
+          in: header
+          required: true
+          description: Message UUID
+          schema:
+            type: string
+        - name: X-Road-UserId
+          in: header
+          required: false
+          description: Person or role that triggered the call
+          schema:
+            type: string
+        - name: X-Requested-Fields
+          in: header
+          required: false
+          description: Comma-separated response fields
+          schema:
+            type: string
+        - name: X-BR-Timestamp
+          in: header
+          required: true
+          description: Unix milliseconds; rejected after 60 s
+          schema:
+            type: string
+        - name: X-BR-Nonce
+          in: header
+          required: true
+          description: Single use
+          schema:
+            type: string
+        - name: X-BR-Signature
+          in: header
+          required: true
+          description: Ed25519 signature, base64url
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+      responses:
+        "200":
+          description: Filtered response
+        "401":
+          description: Bad signature, stale or replayed
+        "403":
+          description: Denied by policy
+        "429":
+          description: Rate limited
+        "502":
+          description: Provider unreachable
+  /r1/KH-DEMO/GOV/NSAF/family-package/access-log/query:
+    post:
+      summary: nsaf/access-log/query
+      parameters:
+        - name: X-Road-Client
+          in: header
+          required: true
+          description: Calling member identifier
+          schema:
+            type: string
+        - name: X-Purpose-Code
+          in: header
+          required: true
+          description: Why the data is needed
+          schema:
+            type: string
+        - name: X-Road-Id
+          in: header
+          required: true
+          description: Message UUID
+          schema:
+            type: string
+        - name: X-Road-UserId
+          in: header
+          required: false
+          description: Person or role that triggered the call
+          schema:
+            type: string
+        - name: X-Requested-Fields
+          in: header
+          required: false
+          description: Comma-separated response fields
+          schema:
+            type: string
+        - name: X-BR-Timestamp
+          in: header
+          required: true
+          description: Unix milliseconds; rejected after 60 s
+          schema:
+            type: string
+        - name: X-BR-Nonce
+          in: header
+          required: true
+          description: Single use
+          schema:
+            type: string
+        - name: X-BR-Signature
+          in: header
+          required: true
+          description: Ed25519 signature, base64url
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+      responses:
+        "200":
+          description: Filtered response
+        "401":
+          description: Bad signature, stale or replayed
+        "403":
+          description: Denied by policy
+        "429":
+          description: Rate limited
+        "502":
+          description: Provider unreachable
+  /r1/KH-DEMO/GOV/MOH/immunization/access-log/query:
+    post:
+      summary: immunization/access-log/query
+      parameters:
+        - name: X-Road-Client
+          in: header
+          required: true
+          description: Calling member identifier
+          schema:
+            type: string
+        - name: X-Purpose-Code
+          in: header
+          required: true
+          description: Why the data is needed
+          schema:
+            type: string
+        - name: X-Road-Id
+          in: header
+          required: true
+          description: Message UUID
+          schema:
+            type: string
+        - name: X-Road-UserId
+          in: header
+          required: false
+          description: Person or role that triggered the call
+          schema:
+            type: string
+        - name: X-Requested-Fields
+          in: header
+          required: false
+          description: Comma-separated response fields
+          schema:
+            type: string
+        - name: X-BR-Timestamp
+          in: header
+          required: true
+          description: Unix milliseconds; rejected after 60 s
+          schema:
+            type: string
+        - name: X-BR-Nonce
+          in: header
+          required: true
+          description: Single use
+          schema:
+            type: string
+        - name: X-BR-Signature
+          in: header
+          required: true
+          description: Ed25519 signature, base64url
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+      responses:
+        "200":
+          description: Filtered response
+        "401":
+          description: Bad signature, stale or replayed
+        "403":
+          description: Denied by policy
+        "429":
+          description: Rate limited
+        "502":
+          description: Provider unreachable
+  /r1/KH-DEMO/GOV/MOP/idpoor/access-log/query:
+    post:
+      summary: idpoor/access-log/query
+      parameters:
+        - name: X-Road-Client
+          in: header
+          required: true
+          description: Calling member identifier
+          schema:
+            type: string
+        - name: X-Purpose-Code
+          in: header
+          required: true
+          description: Why the data is needed
+          schema:
+            type: string
+        - name: X-Road-Id
+          in: header
+          required: true
+          description: Message UUID
+          schema:
+            type: string
+        - name: X-Road-UserId
+          in: header
+          required: false
+          description: Person or role that triggered the call
+          schema:
+            type: string
+        - name: X-Requested-Fields
+          in: header
+          required: false
+          description: Comma-separated response fields
+          schema:
+            type: string
+        - name: X-BR-Timestamp
+          in: header
+          required: true
+          description: Unix milliseconds; rejected after 60 s
+          schema:
+            type: string
+        - name: X-BR-Nonce
+          in: header
+          required: true
+          description: Single use
+          schema:
+            type: string
+        - name: X-BR-Signature
+          in: header
+          required: true
+          description: Ed25519 signature, base64url
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+      responses:
+        "200":
+          description: Filtered response
+        "401":
+          description: Bad signature, stale or replayed
+        "403":
+          description: Denied by policy
+        "429":
+          description: Rate limited
+        "502":
+          description: Provider unreachable
+  /r1/KH-DEMO/GOV/MOI/national-id/access-log/query:
+    post:
+      summary: national-id/access-log/query
+      parameters:
+        - name: X-Road-Client
+          in: header
+          required: true
+          description: Calling member identifier
+          schema:
+            type: string
+        - name: X-Purpose-Code
+          in: header
+          required: true
+          description: Why the data is needed
+          schema:
+            type: string
+        - name: X-Road-Id
+          in: header
+          required: true
+          description: Message UUID
+          schema:
+            type: string
+        - name: X-Road-UserId
+          in: header
+          required: false
+          description: Person or role that triggered the call
+          schema:
+            type: string
+        - name: X-Requested-Fields
+          in: header
+          required: false
+          description: Comma-separated response fields
+          schema:
+            type: string
+        - name: X-BR-Timestamp
+          in: header
+          required: true
+          description: Unix milliseconds; rejected after 60 s
+          schema:
+            type: string
+        - name: X-BR-Nonce
+          in: header
+          required: true
+          description: Single use
+          schema:
+            type: string
+        - name: X-BR-Signature
+          in: header
+          required: true
+          description: Ed25519 signature, base64url
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+      responses:
+        "200":
+          description: Filtered response
+        "401":
+          description: Bad signature, stale or replayed
+        "403":
+          description: Denied by policy
+        "429":
+          description: Rate limited
+        "502":
+          description: Provider unreachable
+  /r1/KH-DEMO/GOV/MOI/civil-registry/death-notifications:
+    post:
+      summary: registry/death-notifications
+      parameters:
+        - name: X-Road-Client
+          in: header
+          required: true
+          description: Calling member identifier
+          schema:
+            type: string
+        - name: X-Purpose-Code
+          in: header
+          required: true
+          description: Why the data is needed
+          schema:
+            type: string
+        - name: X-Road-Id
+          in: header
+          required: true
+          description: Message UUID
+          schema:
+            type: string
+        - name: X-Road-UserId
+          in: header
+          required: false
+          description: Person or role that triggered the call
+          schema:
+            type: string
+        - name: X-Requested-Fields
+          in: header
+          required: false
+          description: Comma-separated response fields
+          schema:
+            type: string
+        - name: X-BR-Timestamp
+          in: header
+          required: true
+          description: Unix milliseconds; rejected after 60 s
+          schema:
+            type: string
+        - name: X-BR-Nonce
+          in: header
+          required: true
+          description: Single use
+          schema:
+            type: string
+        - name: X-BR-Signature
+          in: header
+          required: true
+          description: Ed25519 signature, base64url
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                death_event_id: {}
+                deceased_national_id: {}
+                deceased_name: {}
+                died_on: {}
+                village_code: {}
+                facility_name: {}
+      responses:
+        "200":
+          description: Filtered response
+        "401":
+          description: Bad signature, stale or replayed
+        "403":
+          description: Denied by policy
+        "429":
+          description: Rate limited
+        "502":
+          description: Provider unreachable
+  /r1/KH-DEMO/GOV/NSAF/family-package/death-registered:
+    post:
+      summary: nsaf/death-registered
+      parameters:
+        - name: X-Road-Client
+          in: header
+          required: true
+          description: Calling member identifier
+          schema:
+            type: string
+        - name: X-Purpose-Code
+          in: header
+          required: true
+          description: Why the data is needed
+          schema:
+            type: string
+        - name: X-Road-Id
+          in: header
+          required: true
+          description: Message UUID
+          schema:
+            type: string
+        - name: X-Road-UserId
+          in: header
+          required: false
+          description: Person or role that triggered the call
+          schema:
+            type: string
+        - name: X-Requested-Fields
+          in: header
+          required: false
+          description: Comma-separated response fields
+          schema:
+            type: string
+        - name: X-BR-Timestamp
+          in: header
+          required: true
+          description: Unix milliseconds; rejected after 60 s
+          schema:
+            type: string
+        - name: X-BR-Nonce
+          in: header
+          required: true
+          description: Single use
+          schema:
+            type: string
+        - name: X-BR-Signature
+          in: header
+          required: true
+          description: Ed25519 signature, base64url
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_ids: {}
+                registered_on: {}
+      responses:
+        "200":
+          description: Filtered response
+        "401":
+          description: Bad signature, stale or replayed
+        "403":
+          description: Denied by policy
+        "429":
+          description: Rate limited
+        "502":
+          description: Provider unreachable
+  /r1/KH-DEMO/GOV/MOP/idpoor/death-registered:
+    post:
+      summary: idpoor/death-registered
+      parameters:
+        - name: X-Road-Client
+          in: header
+          required: true
+          description: Calling member identifier
+          schema:
+            type: string
+        - name: X-Purpose-Code
+          in: header
+          required: true
+          description: Why the data is needed
+          schema:
+            type: string
+        - name: X-Road-Id
+          in: header
+          required: true
+          description: Message UUID
+          schema:
+            type: string
+        - name: X-Road-UserId
+          in: header
+          required: false
+          description: Person or role that triggered the call
+          schema:
+            type: string
+        - name: X-Requested-Fields
+          in: header
+          required: false
+          description: Comma-separated response fields
+          schema:
+            type: string
+        - name: X-BR-Timestamp
+          in: header
+          required: true
+          description: Unix milliseconds; rejected after 60 s
+          schema:
+            type: string
+        - name: X-BR-Nonce
+          in: header
+          required: true
+          description: Single use
+          schema:
+            type: string
+        - name: X-BR-Signature
+          in: header
+          required: true
+          description: Ed25519 signature, base64url
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                national_id: {}
+                registered_on: {}
+      responses:
+        "200":
+          description: Filtered response
+        "401":
+          description: Bad signature, stale or replayed
+        "403":
+          description: Denied by policy
+        "429":
+          description: Rate limited
+        "502":
+          description: Provider unreachable
+  /api/gateway/login:
+    post:
+      summary: Exchange admin sign in
+      tags:
+        - console
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                username: {}
+                password: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+  /api/gateway/audit:
+    get:
+      summary: Audit metadata (never payloads)
+      tags:
+        - console
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+  /api/gateway/policy:
+    get:
+      summary: The loaded access policy
+      tags:
+        - console
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+  /api/gateway/verify-integrity:
+    post:
+      summary: Recompute the hash chain
+      tags:
+        - console
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+  /api/gateway/demo/attempt:
+    post:
+      summary: "Demo: NSAF tries something it may not"
+      tags:
+        - console
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                scenario: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+  /api/gateway/demo/tamper:
+    post:
+      summary: "Demo: edit a log entry behind the gateway"
+      tags:
+        - console
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+  /api/gateway/demo/reset:
+    post:
+      summary: "Demo: reseed everything"
+      tags:
+        - console
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in

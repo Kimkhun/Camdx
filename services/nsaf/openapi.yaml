@@ -1,0 +1,205 @@
+openapi: 3.0.3
+info:
+  title: NSAF Family Package
+  version: 1.0.0
+  description: Prototype with mock data. NSAF officer cookie br_nsaf. State-changing requests need the
+    X-CSRF-Token header.
+paths:
+  /api/nsaf/login:
+    post:
+      summary: Sign in
+      tags:
+        - people
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                username: {}
+                password: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/nsaf/me:
+    get:
+      summary: Current session and CSRF token
+      tags:
+        - people
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/nsaf/logout:
+    post:
+      summary: Sign out
+      tags:
+        - people
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/nsaf/cases:
+    get:
+      summary: Eligible babies (mother ID masked)
+      tags:
+        - people
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/nsaf/cases/{id}/pay:
+    post:
+      summary: Confirm enrolment and mark paid (demo)
+      tags:
+        - people
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /internal/birth-notifications:
+    post:
+      summary: Exchange service nsaf/birth-notifications
+      description: "Reachable only through the gateway (signature checked). Callers: hospital
+        [FAMILY_PACKAGE_ELIGIBILITY] receives birth_event_id, received"
+      tags:
+        - exchange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+                baby_ref: {}
+                baby_dob: {}
+                commune_code: {}
+                mother_national_id: {}
+      responses:
+        "200":
+          description: Only the fields the policy allows
+        "401":
+          description: Not signed by the gateway
+        "403":
+          description: Policy does not allow it
+  /internal/registration-confirmed:
+    post:
+      summary: Exchange service nsaf/registration-confirmed
+      description: "Reachable only through the gateway (signature checked). Callers: registry
+        [FAMILY_PACKAGE_ELIGIBILITY] receives birth_event_id, received"
+      tags:
+        - exchange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+                registered_on: {}
+      responses:
+        "200":
+          description: Only the fields the policy allows
+        "401":
+          description: Not signed by the gateway
+        "403":
+          description: Policy does not allow it
+  /internal/family-package/status:
+    post:
+      summary: Exchange service nsaf/family-package/status
+      description: "Reachable only through the gateway (signature checked). Callers: registry [PARENT_SELF_SERVICE]
+        receives eligibility, payment_status"
+      tags:
+        - exchange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+      responses:
+        "200":
+          description: Only the fields the policy allows
+        "401":
+          description: Not signed by the gateway
+        "403":
+          description: Policy does not allow it
+  /internal/access-log/query:
+    post:
+      summary: Exchange service nsaf/access-log/query
+      description: "Reachable only through the gateway (signature checked). Callers: registry [PARENT_SELF_SERVICE]
+        receives items.action, items.actor, items.purpose, items.accessed_at"
+      tags:
+        - exchange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+      responses:
+        "200":
+          description: Only the fields the policy allows
+        "401":
+          description: Not signed by the gateway
+        "403":
+          description: Policy does not allow it
+  /internal/death-registered:
+    post:
+      summary: Exchange service nsaf/death-registered
+      description: "Reachable only through the gateway (signature checked). Callers: registry [BENEFIT_STOP]
+        receives received, stopped"
+      tags:
+        - exchange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_ids: {}
+                registered_on: {}
+      responses:
+        "200":
+          description: Only the fields the policy allows
+        "401":
+          description: Not signed by the gateway
+        "403":
+          description: Policy does not allow it

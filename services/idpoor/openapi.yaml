@@ -1,0 +1,77 @@
+openapi: 3.0.3
+info:
+  title: IDPoor (MoP)
+  version: 1.0.0
+  description: Prototype with mock data. No human API. State-changing requests need the X-CSRF-Token header.
+paths:
+  /internal/households/check:
+    post:
+      summary: Exchange service idpoor/households/check
+      description: "Reachable only through the gateway (signature checked). Callers: nsaf
+        [FAMILY_PACKAGE_ELIGIBILITY] receives status"
+      tags:
+        - exchange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                national_id: {}
+                birth_event_id: {}
+      responses:
+        "200":
+          description: Only the fields the policy allows
+        "401":
+          description: Not signed by the gateway
+        "403":
+          description: Policy does not allow it
+  /internal/access-log/query:
+    post:
+      summary: Exchange service idpoor/access-log/query
+      description: "Reachable only through the gateway (signature checked). Callers: registry [PARENT_SELF_SERVICE]
+        receives items.action, items.actor, items.purpose, items.accessed_at"
+      tags:
+        - exchange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+      responses:
+        "200":
+          description: Only the fields the policy allows
+        "401":
+          description: Not signed by the gateway
+        "403":
+          description: Policy does not allow it
+  /internal/death-registered:
+    post:
+      summary: Exchange service idpoor/death-registered
+      description: "Reachable only through the gateway (signature checked). Callers: registry [HOUSEHOLD_UPDATE]
+        receives received"
+      tags:
+        - exchange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                national_id: {}
+                registered_on: {}
+      responses:
+        "200":
+          description: Only the fields the policy allows
+        "401":
+          description: Not signed by the gateway
+        "403":
+          description: Policy does not allow it

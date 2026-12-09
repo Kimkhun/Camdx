@@ -1,0 +1,77 @@
+// Role checks on the real registry routes, with an in-memory stand-in for its database.
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import { test } from 'node:test';
+import { registryRoutes, suppress } from '../services/registry/src/routes.ts';
+import { sha256 } from '../shared/src/crypto.ts';
+import type { Db } from '../shared/src/db.ts';
+import { createApp } from '../shared/src/http.ts';
+
+const RECORD = '11111111-1111-4111-8111-111111111111';
+
+const sessions: Record<string, object> = {
+  [`registrar:${sha256('token-a')}`]: { subject: 'registrar.a', role: 'registrar', scope: 'DEMO-C01', csrf: 'csrf-a' },
+  [`registrar:${sha256('token-b')}`]: { subject: 'registrar.b', role: 'registrar', scope: 'DEMO-C02', csrf: 'csrf-b' },
+  [`parent:${sha256('token-p')}`]: { subject: '000100000001', role: 'parent', scope: 'own-children', csrf: 'csrf-p' },
+};
+
+const db: Db = {
+  async query(text: string, params: unknown[] = []) {
+    const rows: any[] = [];
+    if (text.includes('FROM sessions')) {
+      const found = sessions[`${params[1]}:${params[0]}`];
+      if (found) rows.push(found);
+    } else if (text.includes('FROM registrations WHERE birth_event_id')) {
+      rows.push({ birth_event_id: RECORD, commune_code: 'DEMO-C01', mother_national_id: '000100000002', status: 'new', baby_name: 'Test', mother_id_verified: true });
+    }
+    return { rows, rowCount: rows.length };
+  },
+};
+
+const keys = generateKeyPairSync('ed25519');
+const app = createApp('test');
+registryRoutes(app, {
+  db,
+  geo: { communeName: (c: string) => c } as never,
+  call: async () => ({ ok: true, status: 200, data: {} }),
+  certificateKey: keys.privateKey,
+  certificatePublicKey: keys.publicKey,
+});
+
+const get = (url: string, cookie?: string) => app.inject({ method: 'GET', url, headers: cookie ? { cookie } : {} });
+
+test('a registrar can read a record from their own commune', async () => {
+  assert.equal((await get(`/api/registry/records/${RECORD}`, 'br_registrar=token-a')).statusCode, 200);
+});
+
+test('a registrar from commune B cannot read a record from commune A (403)', async () => {
+  const res = await get(`/api/registry/records/${RECORD}`, 'br_registrar=token-b');
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.body.includes('000100000002'), false);
+});
+
+test('a registrar from commune B cannot approve it either (403)', async () => {
+  const res = await app.inject({ method: 'POST', url: `/api/registry/records/${RECORD}/approve`, headers: { cookie: 'br_registrar=token-b', 'x-csrf-token': 'csrf-b' }, payload: {} });
+  assert.equal(res.statusCode, 403);
+});
+
+test('changes need the CSRF token', async () => {
+  const res = await app.inject({ method: 'POST', url: `/api/registry/records/${RECORD}/approve`, headers: { cookie: 'br_registrar=token-a' }, payload: {} });
+  assert.equal(res.statusCode, 403);
+  assert.match(res.body, /CSRF/);
+});
+
+test('no session means 401', async () => {
+  assert.equal((await get('/api/registry/records')).statusCode, 401);
+});
+
+test('a parent cannot use registrar routes, or see another mother’s child', async () => {
+  assert.equal((await get(`/api/registry/records/${RECORD}`, 'br_parent=token-p')).statusCode, 401);
+  assert.equal((await get(`/api/registry/parent/children/${RECORD}/access-log`, 'br_parent=token-p')).statusCode, 403);
+});
+
+test('statistics: a hidden count cannot be recovered by subtraction', () => {
+  assert.deepEqual(suppress(12, [4, 1, 7], 3), { births: 12, parts: [null, null, 7] });
+  assert.deepEqual(suppress(2, [2, 0, 0], 3), { births: null, parts: [null, null, null] });
+  assert.deepEqual(suppress(10, [7, 0, 3], 3), { births: 10, parts: [7, 0, 3] });
+});

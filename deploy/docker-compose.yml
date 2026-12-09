@@ -1,0 +1,207 @@
+# Born Registered: everything on one laptop. All hosts and ports come from environment variables,
+# so each agency could later run on its own machine.
+# Network isolation: each agency has its own network shared only with the gateway, the database and
+# the web proxy — one agency cannot even resolve another agency's hostname.
+
+x-app: &app
+  image: born-registered-app
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  read_only: true
+
+x-env: &env
+  DEMO_MODE: ${DEMO_MODE:-false}
+  DEMO_PASSWORD: ${DEMO_PASSWORD:?set DEMO_PASSWORD in .env}
+  COOKIE_SECURE: ${COOKIE_SECURE:-false}
+  POLICY_FILE: /config/policies.yaml
+  PRIVATE_KEY_FILE: /keys/self/private.pem
+  PUBLIC_KEYS_DIR: /keys/public
+  DATA_DIR: /data
+  DEMO_COMMUNES: ${DEMO_COMMUNES:-}
+  GATEWAY_URL: ${GATEWAY_URL:-http://gateway:4000}
+  DB_HOST: ${DB_HOST:-postgres}
+  DB_PORT: ${DB_PORT:-5432}
+
+x-files: &files
+  - ./deploy/policies.yaml:/config/policies.yaml:ro
+  - ./data:/data:ro
+  - keys_public:/keys/public:ro
+
+x-depends: &depends
+  postgres: { condition: service_healthy }
+  keygen: { condition: service_completed_successfully }
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env first}
+      HOSPITAL_DB_PASSWORD: ${HOSPITAL_DB_PASSWORD:?}
+      REGISTRY_DB_PASSWORD: ${REGISTRY_DB_PASSWORD:?}
+      NATIONAL_ID_DB_PASSWORD: ${NATIONAL_ID_DB_PASSWORD:?}
+      IDPOOR_DB_PASSWORD: ${IDPOOR_DB_PASSWORD:?}
+      NSAF_DB_PASSWORD: ${NSAF_DB_PASSWORD:?}
+      IMMUNIZATION_DB_PASSWORD: ${IMMUNIZATION_DB_PASSWORD:?}
+      GATEWAY_DB_PASSWORD: ${GATEWAY_DB_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      # Over TCP: the temporary server used while init.sql runs does not listen there.
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 2s
+      retries: 30
+    networks: [net_gateway, net_hospital, net_registry, net_national_id, net_idpoor, net_nsaf, net_immunization]
+
+  keygen:
+    image: born-registered-app
+    build: .
+    command: [node, deploy/setup-keys.ts]
+    environment: { KEYS_ROOT: /keys }
+    network_mode: none
+    volumes:
+      - keys_public:/keys/public
+      - keys_gateway:/keys/gateway
+      - keys_hospital:/keys/hospital
+      - keys_registry:/keys/registry
+      - keys_national_id:/keys/national-id
+      - keys_idpoor:/keys/idpoor
+      - keys_nsaf:/keys/nsaf
+      - keys_immunization:/keys/immunization
+
+  gateway:
+    <<: *app
+    command: [node, gateway/src/index.ts]
+    depends_on: *depends
+    environment:
+      <<: *env
+      PORT: 4000
+      DB_NAME: gateway_db
+      DB_USER: gateway_user
+      DB_PASSWORD: ${GATEWAY_DB_PASSWORD}
+      HOSPITAL_URL: ${HOSPITAL_URL:-http://hospital:4001}
+      REGISTRY_URL: ${REGISTRY_URL:-http://registry:4002}
+      NATIONAL_ID_URL: ${NATIONAL_ID_URL:-http://national-id:4003}
+      IDPOOR_URL: ${IDPOOR_URL:-http://idpoor:4004}
+      NSAF_URL: ${NSAF_URL:-http://nsaf:4005}
+      IMMUNIZATION_URL: ${IMMUNIZATION_URL:-http://immunization:4006}
+    volumes:
+      - ./deploy/policies.yaml:/config/policies.yaml:ro
+      - keys_public:/keys/public:ro
+      - keys_gateway:/keys/self:ro
+    networks: [net_gateway, net_hospital, net_registry, net_national_id, net_idpoor, net_nsaf, net_immunization]
+
+  hospital:
+    <<: *app
+    command: [node, services/hospital/src/index.ts]
+    depends_on: *depends
+    environment: { <<: *env, PORT: 4001, DB_NAME: hospital_db, DB_USER: hospital_user, DB_PASSWORD: "${HOSPITAL_DB_PASSWORD}" }
+    volumes:
+      - ./deploy/policies.yaml:/config/policies.yaml:ro
+      - ./data:/data:ro
+      - keys_public:/keys/public:ro
+      - keys_hospital:/keys/self:ro
+    networks: [net_hospital]
+
+  registry:
+    <<: *app
+    command: [node, services/registry/src/index.ts]
+    depends_on: *depends
+    environment: { <<: *env, PORT: 4002, DB_NAME: registry_db, DB_USER: registry_user, DB_PASSWORD: "${REGISTRY_DB_PASSWORD}", CERTIFICATE_KEY_FILE: /keys/self/certificate.pem, STATS_MIN_CELL: "${STATS_MIN_CELL:-3}" }
+    volumes:
+      - ./deploy/policies.yaml:/config/policies.yaml:ro
+      - ./data:/data:ro
+      - keys_public:/keys/public:ro
+      - keys_registry:/keys/self:ro
+    networks: [net_registry]
+
+  national-id:
+    <<: *app
+    command: [node, services/national-id/src/index.ts]
+    depends_on: *depends
+    environment: { <<: *env, PORT: 4003, DB_NAME: national_id_db, DB_USER: national_id_user, DB_PASSWORD: "${NATIONAL_ID_DB_PASSWORD}" }
+    volumes:
+      - ./deploy/policies.yaml:/config/policies.yaml:ro
+      - ./data:/data:ro
+      - keys_public:/keys/public:ro
+      - keys_national_id:/keys/self:ro
+    networks: [net_national_id]
+
+  idpoor:
+    <<: *app
+    command: [node, services/idpoor/src/index.ts]
+    depends_on: *depends
+    environment: { <<: *env, PORT: 4004, DB_NAME: idpoor_db, DB_USER: idpoor_user, DB_PASSWORD: "${IDPOOR_DB_PASSWORD}" }
+    volumes:
+      - ./deploy/policies.yaml:/config/policies.yaml:ro
+      - ./data:/data:ro
+      - keys_public:/keys/public:ro
+      - keys_idpoor:/keys/self:ro
+    networks: [net_idpoor]
+
+  nsaf:
+    <<: *app
+    command: [node, services/nsaf/src/index.ts]
+    depends_on: *depends
+    environment: { <<: *env, PORT: 4005, DB_NAME: nsaf_db, DB_USER: nsaf_user, DB_PASSWORD: "${NSAF_DB_PASSWORD}" }
+    volumes:
+      - ./deploy/policies.yaml:/config/policies.yaml:ro
+      - ./data:/data:ro
+      - keys_public:/keys/public:ro
+      - keys_nsaf:/keys/self:ro
+    networks: [net_nsaf]
+
+  immunization:
+    <<: *app
+    command: [node, services/immunization/src/index.ts]
+    depends_on: *depends
+    environment: { <<: *env, PORT: 4006, DB_NAME: immunization_db, DB_USER: immunization_user, DB_PASSWORD: "${IMMUNIZATION_DB_PASSWORD}" }
+    volumes:
+      - ./deploy/policies.yaml:/config/policies.yaml:ro
+      - ./data:/data:ro
+      - keys_public:/keys/public:ro
+      - keys_immunization:/keys/self:ro
+    networks: [net_immunization]
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    read_only: true
+    environment:
+      PORT: 8080
+      GATEWAY_URL: ${GATEWAY_URL:-http://gateway:4000}
+      HOSPITAL_URL: ${HOSPITAL_URL:-http://hospital:4001}
+      REGISTRY_URL: ${REGISTRY_URL:-http://registry:4002}
+      NSAF_URL: ${NSAF_URL:-http://nsaf:4005}
+      IMMUNIZATION_URL: ${IMMUNIZATION_URL:-http://immunization:4006}
+      # Only with DEMO_MODE=true does the web page fill in the demo password on sign-in forms.
+      DEMO_MODE: ${DEMO_MODE:-false}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:?set DEMO_PASSWORD in .env}
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8088}:8080"
+    networks: [net_web, net_gateway, net_hospital, net_registry, net_nsaf, net_immunization]
+
+volumes:
+  pgdata:
+  keys_public:
+  keys_gateway:
+  keys_hospital:
+  keys_registry:
+  keys_national_id:
+  keys_idpoor:
+  keys_nsaf:
+  keys_immunization:
+
+networks:
+  net_web:
+  net_gateway:
+  net_hospital:
+  net_registry:
+  net_national_id:
+  net_idpoor:
+  net_nsaf:
+  net_immunization:

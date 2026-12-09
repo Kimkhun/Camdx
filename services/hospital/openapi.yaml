@@ -1,0 +1,194 @@
+openapi: 3.0.3
+info:
+  title: Hospital system (MoH)
+  version: 1.0.0
+  description: "Prototype with mock data. Nurse session cookie br_nurse. Scope: own facility, own submissions.
+    State-changing requests need the X-CSRF-Token header."
+paths:
+  /api/hospital/login:
+    post:
+      summary: Sign in
+      tags:
+        - people
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                username: {}
+                password: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/hospital/me:
+    get:
+      summary: Current session and CSRF token
+      tags:
+        - people
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/hospital/logout:
+    post:
+      summary: Sign out
+      tags:
+        - people
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/hospital/villages:
+    get:
+      summary: Village codes for the form
+      tags:
+        - people
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/hospital/verify-mother:
+    post:
+      summary: Check the mother ID with national-id
+      tags:
+        - people
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                national_id: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/hospital/births:
+    post:
+      summary: Record a birth and send it to three agencies
+      tags:
+        - people
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                submission_id: {}
+                mother_national_id: {}
+                mother_name: {}
+                baby_sex: {}
+                born_at: {}
+                weight_grams: {}
+                baby_name: {}
+                father_name: {}
+                village_code: {}
+                consent_given: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+    get:
+      summary: Births you sent today (IDs masked)
+      tags:
+        - people
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/hospital/births/{id}/retry:
+    post:
+      summary: Retry failed deliveries
+      tags:
+        - people
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/hospital/deaths:
+    post:
+      summary: Record a death (cause is never sent)
+      tags:
+        - people
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                deceased_national_id: {}
+                deceased_name: {}
+                died_on: {}
+                village_code: {}
+                cause: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /internal/access-log/query:
+    post:
+      summary: Exchange service hospital/access-log/query
+      description: "Reachable only through the gateway (signature checked). Callers: registry [PARENT_SELF_SERVICE]
+        receives items.action, items.actor, items.purpose, items.accessed_at"
+      tags:
+        - exchange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+      responses:
+        "200":
+          description: Only the fields the policy allows
+        "401":
+          description: Not signed by the gateway
+        "403":
+          description: Policy does not allow it

@@ -1,0 +1,260 @@
+// Ministry of Health hospital system (mock). A nurse records a birth once; the hospital sends each
+// agency only the part that agency needs, as three separate calls through the exchange.
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { AUTH_SCHEMA, seedAccounts, staffAuth } from '../../../shared/src/auth.ts';
+import type { Session } from '../../../shared/src/auth.ts';
+import { connectDb, insertRows } from '../../../shared/src/db.ts';
+import { loadGeo } from '../../../shared/src/geo.ts';
+import { HttpError, createApp, env, limit, start, uuidParam } from '../../../shared/src/http.ts';
+import { ACCESS_SCHEMA, exchangeClient, exposeAccessLog, loadMember, provider, recordAccess, resettable } from '../../../shared/src/member.ts';
+import { maskId } from '../../../shared/src/mask.ts';
+import { buildSeed, khDate, newBabyRef } from '../../../shared/src/seed.ts';
+
+const NAME = 'hospital';
+const db = await connectDb(NAME, `
+  ${AUTH_SCHEMA}
+  CREATE TABLE IF NOT EXISTS births (
+    birth_event_id UUID PRIMARY KEY, submission_id UUID UNIQUE, baby_ref TEXT NOT NULL, facility_code TEXT NOT NULL,
+    created_by TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), baby_name TEXT, baby_sex TEXT NOT NULL,
+    born_at TIMESTAMPTZ NOT NULL, weight_grams INT NOT NULL, mother_national_id TEXT NOT NULL, mother_name TEXT NOT NULL,
+    mother_dob DATE, mother_id_verified BOOLEAN NOT NULL, father_name TEXT, village_code TEXT NOT NULL,
+    consent_given BOOLEAN NOT NULL);
+  CREATE TABLE IF NOT EXISTS deliveries (
+    event_id UUID NOT NULL, agency TEXT NOT NULL, status TEXT NOT NULL, error TEXT, attempts INT NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (event_id, agency));
+  CREATE TABLE IF NOT EXISTS deaths (
+    death_event_id UUID PRIMARY KEY, facility_code TEXT NOT NULL, created_by TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    deceased_national_id TEXT NOT NULL, deceased_name TEXT NOT NULL, died_on DATE NOT NULL, village_code TEXT NOT NULL, cause TEXT);
+  ${ACCESS_SCHEMA}
+`);
+const geo = loadGeo(env('DATA_DIR'), NAME);
+const member = loadMember(NAME);
+const call = exchangeClient(member);
+const AGENCIES = ['registry', 'nsaf', 'immunization'] as const;
+type Agency = (typeof AGENCIES)[number];
+
+const facilityList = buildSeed(geo).facilities;
+const facility = (code: string) => facilityList.find((f) => f.code === code)!;
+
+async function seed() {
+  const { births } = buildSeed(geo);
+  await insertRows(db, 'births', births.map((b) => ({
+    birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, facility_code: b.facility.code,
+    created_by: b.facility.code === 'DEMO-HF-01' ? 'nurse.sophea' : 'nurse.vanna', created_at: b.recorded_at,
+    baby_name: b.baby_name, baby_sex: b.baby_sex, born_at: b.born_at, weight_grams: b.weight_grams,
+    mother_national_id: b.family.national_id, mother_name: b.family.mother_name, mother_dob: b.family.id_valid ? b.family.mother_dob : null,
+    mother_id_verified: b.family.id_valid, father_name: b.family.father_name, village_code: b.family.village.village_code, consent_given: true,
+  })));
+  await insertRows(db, 'deliveries', births.flatMap((b) => AGENCIES.map((agency) => ({ event_id: b.birth_event_id, agency, status: 'delivered', attempts: 1, updated_at: b.recorded_at }))));
+  await insertRows(db, 'access_log', births.map((b) => ({ birth_event_id: b.birth_event_id, action: 'Recorded the birth', actor: 'Hospital (MoH)', purpose: 'CIVIL_REGISTRATION', accessed_at: b.recorded_at })));
+}
+if ((await db.query('SELECT 1 FROM births LIMIT 1')).rowCount === 0) await seed();
+await seedAccounts(db, [
+  { username: 'nurse.sophea', display_name: 'Nurse Sophea', role: 'nurse', scope: facilityList[0].code, scope_label: facilityList[0].name },
+  { username: 'nurse.vanna', display_name: 'Nurse Vanna', role: 'nurse', scope: facilityList[1].code, scope_label: facilityList[1].name },
+]);
+
+/** The exact payload each agency receives. Compare these three: that is data minimisation. */
+function payloadFor(agency: Agency, b: any) {
+  const village = geo.village(b.village_code)!;
+  const born_at = new Date(b.born_at).toISOString();
+  switch (agency) {
+    case 'registry':
+      return {
+        service: 'registry/birth-notifications',
+        purpose: 'CIVIL_REGISTRATION',
+        body: {
+          birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, baby_name: b.baby_name, baby_sex: b.baby_sex, born_at,
+          weight_grams: b.weight_grams, mother_national_id: b.mother_national_id, mother_name: b.mother_name, mother_dob: b.mother_dob,
+          mother_id_verified: b.mother_id_verified, father_name: b.father_name, village_code: b.village_code,
+          facility_code: b.facility_code, facility_name: facility(b.facility_code).name, consent_given: b.consent_given,
+        },
+      };
+    case 'nsaf':
+      return {
+        service: 'nsaf/birth-notifications',
+        purpose: 'FAMILY_PACKAGE_ELIGIBILITY',
+        body: { birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, baby_dob: khDate(born_at), commune_code: village.commune_code, mother_national_id: b.mother_national_id },
+      };
+    case 'immunization':
+      return {
+        service: 'immunization/birth-notifications',
+        purpose: 'VACCINATION_SCHEDULE',
+        body: { birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, baby_dob: khDate(born_at), baby_sex: b.baby_sex, facility_code: b.facility_code },
+      };
+  }
+}
+
+async function deliver(birth: any, agency: Agency, userId: string) {
+  const { service, purpose, body } = payloadFor(agency, birth);
+  const result = await call(service, body, { purpose, userId });
+  await db.query(
+    `INSERT INTO deliveries (event_id, agency, status, error, attempts) VALUES ($1,$2,$3,$4,1)
+     ON CONFLICT (event_id, agency) DO UPDATE SET status=$3, error=$4, attempts=deliveries.attempts+1, updated_at=now()`,
+    [birth.birth_event_id, agency, result.ok ? 'delivered' : 'failed', result.error ?? null],
+  );
+}
+
+async function deliveriesFor(eventIds: string[]) {
+  const { rows } = await db.query('SELECT event_id, agency, status, error FROM deliveries WHERE event_id = ANY($1::uuid[])', [eventIds]);
+  return (id: string) => AGENCIES.map((agency) => {
+    const row = rows.find((r) => r.event_id === id && r.agency === agency);
+    return { agency, status: row?.status ?? 'pending', error: row?.error ?? null };
+  });
+}
+
+/** Names (not values) of the fields each agency was sent, shown to the nurse. */
+const fieldsSent = (birth: any) => Object.fromEntries(AGENCIES.map((a) => [a, Object.keys(payloadFor(a, birth).body)]));
+
+async function ownBirth(session: Session, id: string) {
+  const { rows } = await db.query('SELECT * FROM births WHERE birth_event_id=$1', [id]);
+  if (!rows[0]) throw new HttpError(404, 'no such birth record');
+  if (rows[0].facility_code !== session.scope || rows[0].created_by !== session.subject) throw new HttpError(403, 'this birth was not submitted by you at your facility');
+  return rows[0];
+}
+
+const app = createApp(NAME);
+const auth = staffAuth(app, db, { prefix: '/api/hospital', role: 'nurse', kind: 'nurse' });
+const nationalId = z.string().regex(/^\d{9,12}$/, 'national ID must be 9 to 12 digits');
+const name = z.string().trim().min(2).max(60).regex(/^[\p{L}\p{M}' .-]+$/u, 'letters only');
+
+// The hospital's catchment: villages in the provinces the demo hospitals serve (not all ~14,500 in Cambodia).
+const demoCommuneCodes = geo.demoCommunes.map((c) => c[0].commune_code);
+const catchmentProvinces = new Set(geo.demoCommunes.map((c) => c[0].province_code));
+const catchment = geo.villages
+  .filter((v) => catchmentProvinces.has(v.province_code))
+  .map((v) => ({ code: v.village_code, label: `${v.village_name}, ${v.commune_name}, ${v.district_name}`, commune_code: v.commune_code }));
+
+app.get('/api/hospital/villages', async (req) => {
+  await auth.require(req);
+  return { source: geo.source, demo_communes: demoCommuneCodes, villages: catchment };
+});
+
+// POST, not GET: a national ID never appears in a URL.
+app.post('/api/hospital/verify-mother', { preHandler: limit(30) }, async (req) => {
+  const session = await auth.require(req);
+  const { national_id } = z.strictObject({ national_id: nationalId }).parse(req.body);
+  const result = await call('national-id/identity/verify', { national_id }, { purpose: 'CIVIL_REGISTRATION', userId: `hospital:${session.subject}` });
+  if (!result.ok) throw new HttpError(502, `identity check unavailable: ${result.error}`);
+  return result.data;
+});
+
+const birthBody = z.strictObject({
+  submission_id: z.uuid(),
+  mother_national_id: nationalId,
+  mother_name: name,
+  baby_sex: z.enum(['F', 'M']),
+  born_at: z.iso.datetime(),
+  weight_grams: z.number().int().min(300).max(7000),
+  baby_name: name.nullable(),
+  father_name: name.nullable(),
+  village_code: z.string().max(40),
+  consent_given: z.literal(true, { error: 'the mother must be informed before sending' }),
+});
+
+app.post('/api/hospital/births', async (req) => {
+  const session = await auth.require(req);
+  const input = birthBody.parse(req.body);
+  if (!geo.village(input.village_code)) throw new HttpError(400, 'unknown village code');
+  const age = Date.now() - new Date(input.born_at).getTime();
+  if (age < -5 * 60_000 || age > 60 * 86_400_000) throw new HttpError(400, 'birth time must be within the last 60 days and not in the future');
+
+  // Double-click protection uses the form's own id, never "same mother, same time" — twins are two births.
+  const existing = await db.query('SELECT birth_event_id, created_by FROM births WHERE submission_id=$1', [input.submission_id]);
+  if (existing.rows[0] && existing.rows[0].created_by !== session.subject) throw new HttpError(409, 'this form was already used');
+  const id: string = existing.rows[0]?.birth_event_id ?? randomUUID();
+  const userId = `hospital:${session.subject}`;
+
+  if (!existing.rows[0]) {
+    // Never trust the browser's "verified" tick: check again on the server.
+    const check = await call('national-id/identity/verify', { national_id: input.mother_national_id, birth_event_id: id }, { purpose: 'CIVIL_REGISTRATION', userId });
+    const verified = check.ok && check.data.valid === true;
+    await insertRows(db, 'births', [{
+      birth_event_id: id, submission_id: input.submission_id, baby_ref: newBabyRef(id), facility_code: session.scope, created_by: session.subject,
+      baby_name: input.baby_name, baby_sex: input.baby_sex, born_at: input.born_at, weight_grams: input.weight_grams,
+      mother_national_id: input.mother_national_id, mother_name: verified ? check.data.full_name : input.mother_name,
+      mother_dob: verified ? check.data.date_of_birth : null, mother_id_verified: verified, father_name: input.father_name,
+      village_code: input.village_code, consent_given: input.consent_given,
+    }]);
+  }
+  const { rows } = await db.query('SELECT * FROM births WHERE birth_event_id=$1', [id]);
+  await Promise.all(AGENCIES.map((agency) => deliver(rows[0], agency, userId)));
+  return {
+    id,
+    baby_ref: rows[0].baby_ref,
+    mother_id_verified: rows[0].mother_id_verified,
+    deliveries: (await deliveriesFor([id]))(id),
+    fields_sent: fieldsSent(rows[0]),
+  };
+});
+
+app.get('/api/hospital/births', async (req) => {
+  const session = await auth.require(req);
+  const { rows } = await db.query(
+    `SELECT * FROM births WHERE facility_code=$1 AND created_by=$2
+       AND (created_at AT TIME ZONE 'Asia/Phnom_Penh')::date = (now() AT TIME ZONE 'Asia/Phnom_Penh')::date
+     ORDER BY created_at DESC LIMIT 100`,
+    [session.scope, session.subject],
+  );
+  await recordAccess(db, rows.map((r) => r.birth_event_id), { action: 'Saw it in the list of births sent', actor: 'Hospital nurse', purpose: 'CIVIL_REGISTRATION' });
+  const status = await deliveriesFor(rows.map((r) => r.birth_event_id));
+  return {
+    items: rows.map((r) => ({
+      id: r.birth_event_id, baby_ref: r.baby_ref, baby_name: r.baby_name, baby_sex: r.baby_sex, born_at: r.born_at,
+      mother_name: r.mother_name, mother_id_masked: maskId(r.mother_national_id), mother_id_verified: r.mother_id_verified,
+      created_at: r.created_at, deliveries: status(r.birth_event_id),
+    })),
+  };
+});
+
+app.post('/api/hospital/births/:id/retry', async (req) => {
+  const session = await auth.require(req);
+  const birth = await ownBirth(session, uuidParam.parse(req.params).id);
+  const status = (await deliveriesFor([birth.birth_event_id]))(birth.birth_event_id);
+  await Promise.all(status.filter((d) => d.status !== 'delivered').map((d) => deliver(birth, d.agency, `hospital:${session.subject}`)));
+  return { deliveries: (await deliveriesFor([birth.birth_event_id]))(birth.birth_event_id) };
+});
+
+// ---- Death notification (same pattern). The cause of death stays in the hospital's database. ----
+const deathBody = z.strictObject({
+  deceased_national_id: nationalId,
+  deceased_name: name,
+  died_on: z.iso.date(),
+  village_code: z.string().max(40),
+  cause: z.string().trim().max(200).nullable(),
+});
+
+async function deliverDeath(deathId: string, userId: string) {
+  const { rows } = await db.query('SELECT * FROM deaths WHERE death_event_id=$1', [deathId]);
+  const d = rows[0];
+  const result = await call('registry/death-notifications', {
+    death_event_id: d.death_event_id, deceased_national_id: d.deceased_national_id, deceased_name: d.deceased_name,
+    died_on: d.died_on, village_code: d.village_code, facility_name: facility(d.facility_code).name,
+  }, { purpose: 'CIVIL_REGISTRATION', userId });
+  await db.query(
+    `INSERT INTO deliveries (event_id, agency, status, error, attempts) VALUES ($1,'registry',$2,$3,1)
+     ON CONFLICT (event_id, agency) DO UPDATE SET status=$2, error=$3, attempts=deliveries.attempts+1, updated_at=now()`,
+    [deathId, result.ok ? 'delivered' : 'failed', result.error ?? null],
+  );
+  return result.ok;
+}
+
+app.post('/api/hospital/deaths', async (req) => {
+  const session = await auth.require(req);
+  const input = deathBody.parse(req.body);
+  if (!geo.village(input.village_code)) throw new HttpError(400, 'unknown village code');
+  if (input.died_on > khDate(Date.now())) throw new HttpError(400, 'date of death cannot be in the future');
+  const id = randomUUID();
+  await insertRows(db, 'deaths', [{ death_event_id: id, facility_code: session.scope, created_by: session.subject, ...input }]);
+  return { id, delivered: await deliverDeath(id, `hospital:${session.subject}`) };
+});
+
+const expose = provider(app, member);
+exposeAccessLog(expose, db);
+resettable(app, member, async () => {
+  await db.query('TRUNCATE births, deliveries, deaths, access_log');
+  await seed();
+});
+
+await start(app, NAME);

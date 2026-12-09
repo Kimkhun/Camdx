@@ -1,0 +1,251 @@
+// End-to-end check of the running stack:  docker compose up -d  &&  npm run e2e
+// Drives the same flow as the demo script, plus the security rules. Resets the demo data at both ends.
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+
+if (existsSync('.env')) process.loadEnvFile('.env');
+const BASE = process.env.WEB_URL ?? `http://127.0.0.1:${process.env.WEB_PORT ?? '8088'}`;
+const PASSWORD = process.env.DEMO_PASSWORD!;
+
+let failures = 0;
+let passes = 0;
+function check(name: string, ok: unknown, detail?: unknown) {
+  if (ok) passes++;
+  else failures++;
+  console.log(`${ok ? '  ok  ' : ' FAIL '} ${name}${ok || detail === undefined ? '' : ` -> ${JSON.stringify(detail).slice(0, 400)}`}`);
+}
+const section = (name: string) => console.log(`\n${name}`);
+
+class Client {
+  cookie = '';
+  csrf = '';
+  async send(method: 'GET' | 'POST', path: string, body?: object, extra: Record<string, string> = {}) {
+    const headers: Record<string, string> = { ...extra };
+    if (this.cookie) headers.cookie = this.cookie;
+    if (method === 'POST') {
+      headers['content-type'] = 'application/json';
+      if (this.csrf) headers['x-csrf-token'] = this.csrf;
+    }
+    const request = () => fetch(BASE + path, { method, headers, body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined });
+    // The docker checks block Node long enough for an idle connection to close; retry once.
+    const res = await request().catch(request);
+    const set = res.headers.get('set-cookie');
+    if (set) this.cookie = set.split(';')[0];
+    const text = await res.text();
+    let data: any;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+    return { status: res.status, data, text, headers: res.headers };
+  }
+  get = (path: string) => this.send('GET', path);
+  post = (path: string, body?: object) => this.send('POST', path, body);
+  async login(base: string, username: string) {
+    const res = await this.post(`${base}/login`, { username, password: PASSWORD });
+    if (res.status !== 200) throw new Error(`login ${username} failed: ${res.status} ${res.text}`);
+    this.csrf = res.data.csrf;
+    return this;
+  }
+}
+
+const parentLogin = async (nationalId: string) => {
+  const c = new Client();
+  const start = await c.post('/api/registry/parent/start', { national_id: nationalId });
+  const done = await c.post('/api/registry/parent/verify', { challenge_id: start.data.challenge_id, otp: start.data.demo_otp });
+  c.csrf = done.data.csrf;
+  return c;
+};
+
+// ───────── setup ─────────
+const admin = await new Client().login('/api/gateway', 'admin.exchange');
+const reset = await admin.post('/api/gateway/demo/reset');
+section('Reset');
+check('demo reset succeeds', reset.status === 200, reset.data);
+check(`reset takes under 5 s (${reset.data.ms} ms)`, reset.data.ms < 5000);
+
+const nurse = await new Client().login('/api/hospital', 'nurse.sophea');
+const registrar = await new Client().login('/api/registry/staff', 'registrar.a');
+const registrarB = await new Client().login('/api/registry/staff', 'registrar.b');
+const nsaf = await new Client().login('/api/nsaf', 'officer.nsaf');
+const health = await new Client().login('/api/immunization', 'officer.health');
+const health2 = await new Client().login('/api/immunization', 'officer.health2');
+
+// ───────── core flow ─────────
+section('Nurse records one birth');
+const verified = await nurse.post('/api/hospital/verify-mother', { national_id: '000100004521' });
+check('mother ID verified by national-id', verified.data.valid && verified.data.full_name === 'Chan Sreymom', verified.data);
+
+const villages = (await nurse.get('/api/hospital/villages')).data.villages;
+const submission = {
+  submission_id: randomUUID(), mother_national_id: '000100004521', mother_name: 'Chan Sreymom', baby_sex: 'M',
+  born_at: new Date(Date.now() - 600_000).toISOString(), weight_grams: 3200, baby_name: 'Sok Dara', father_name: 'Sok Vibol',
+  village_code: villages[0].code, consent_given: true,
+};
+const noConsent = await nurse.post('/api/hospital/births', { ...submission, consent_given: false });
+check('birth without consent is refused', noConsent.status === 400, noConsent.data);
+const birth = await nurse.post('/api/hospital/births', submission);
+check('registry, NSAF and health all received it', birth.data.deliveries?.every((d: any) => d.status === 'delivered'), birth.data);
+check('health was sent no parent data', birth.data.fields_sent?.immunization.every((f: string) => !/mother|father|national/.test(f)), birth.data.fields_sent);
+const again = await nurse.post('/api/hospital/births', submission);
+check('double submit does not create a second birth', again.data.id === birth.data.id, again.data);
+const twin = await nurse.post('/api/hospital/births', { ...submission, submission_id: randomUUID(), baby_name: 'Sok Dary' });
+check('a twin (same mother, same time) is a separate birth', twin.status === 200 && twin.data.id !== birth.data.id, twin.data);
+const list = await nurse.get('/api/hospital/births');
+check('nurse list masks the mother ID', !list.text.includes('000100004521') && list.text.includes('•••• •••• 4521'));
+const otherNurse = await new Client().login('/api/hospital', 'nurse.vanna');
+check('a nurse at another hospital sees none of it', !(await otherNurse.get('/api/hospital/births')).text.includes(birth.data.baby_ref));
+check('and cannot retry it (403)', (await otherNurse.post(`/api/hospital/births/${birth.data.id}/retry`)).status === 403);
+
+section('Commune registrar');
+const id = birth.data.id;
+check('record is in commune A inbox', (await registrar.get('/api/registry/records')).data.items.some((r: any) => r.id === id));
+check('not in commune B inbox', !(await registrarB.get('/api/registry/records')).data.items.some((r: any) => r.id === id));
+check('commune B gets 403 on the record', (await registrarB.get(`/api/registry/records/${id}`)).status === 403);
+const detail = await registrar.get(`/api/registry/records/${id}`);
+check('registrar sees the prefilled record', detail.data.mother_national_id === '000100004521' && detail.data.mother_id_verified && detail.data.status === 'new', detail.data);
+const noCsrf = await new Client();
+noCsrf.cookie = registrar.cookie;
+check('approve without CSRF token is refused', (await noCsrf.post(`/api/registry/records/${id}/approve`)).status === 403);
+
+const beforeCase = (await nsaf.get('/api/nsaf/cases')).data.items.find((c: any) => c.id === id);
+check('NSAF: flagged, waiting for registration', beforeCase?.payment_status === 'flagged', beforeCase);
+check('NSAF cannot pay before registration', (await nsaf.post(`/api/nsaf/cases/${id}/pay`)).status === 409);
+
+const approve = await registrar.post(`/api/registry/records/${id}/approve`, {});
+check('certificate issued and NSAF told', approve.data.certificate_number && approve.data.nsaf_notified, approve.data);
+const after = await registrar.get(`/api/registry/records/${id}`);
+check('after approval the server masks the mother ID', !after.text.includes('000100004521') && after.data.mother_national_id === '•••• •••• 4521', after.data.mother_national_id);
+
+section('NSAF officer');
+const cases = await nsaf.get('/api/nsaf/cases');
+const mine = cases.data.items.find((c: any) => c.id === id);
+check('ready for delivery payment', mine?.payment_status === 'ready_for_payment', mine);
+check('no names, address, full ID or poverty category', !/Sok Dara|Chan Sreymom|000100004521|Village|"poor"|vulnerable/.test(cases.text), cases.text.slice(0, 200));
+check('payment confirmed with the registry, then paid', (await nsaf.post(`/api/nsaf/cases/${id}/pay`)).status === 200);
+
+section('Health officer');
+const newborns = await health.get('/api/immunization/newborns');
+const baby = newborns.data.items.find((n: any) => n.baby_ref === birth.data.baby_ref);
+check('newborn has a next vaccine due', baby?.next?.vaccines.length > 0, baby);
+check('no names or parent IDs', !/Sok Dara|Sreymom|000100/.test(newborns.text));
+check('officer in another province does not see it', !(await health2.get('/api/immunization/newborns')).text.includes(birth.data.baby_ref));
+
+section('Parent');
+const parent = await parentLogin('000100004521');
+const children = await parent.get('/api/registry/parent/children');
+const child = children.data.items.find((c: any) => c.id === id);
+check('parent sees the certificate', child?.certificate?.number === approve.data.certificate_number, child);
+const pack = await parent.get(`/api/registry/parent/children/${id}/family-package`);
+check('Family Package status shown', pack.data.eligibility === 'eligible' && pack.data.payment_status === 'paid', pack.data);
+const log = await parent.get(`/api/registry/parent/children/${id}/access-log`);
+const actors = new Set(log.data.items.map((i: any) => i.actor));
+for (const actor of ['Hospital nurse', 'Commune registrar', 'NSAF benefits officer', 'Provincial health officer', 'IDPoor (MoP)', 'National ID (MoI)']) {
+  check(`access log shows: ${actor}`, actors.has(actor), [...actors]);
+}
+const stranger = await parentLogin('000100001002');
+check('another parent gets 403 for this child', (await stranger.get(`/api/registry/parent/children/${id}/access-log`)).status === 403);
+check('unknown ID cannot sign in', (await new Client().post('/api/registry/parent/start', { national_id: '000100009999' })).status === 401);
+
+section('Public verifier');
+const qr = child.certificate.qr;
+const valid = await new Client().post('/api/registry/public/verify', { qr });
+check('genuine QR is valid', valid.data.valid === true && valid.data.baby_name === 'Sok Dara', valid.data);
+check('verifier reveals only 4 fields', Object.keys(valid.data).sort().join() === 'baby_name,date_of_birth,issuing_commune,valid', Object.keys(valid.data));
+const middle = qr.indexOf('.') + 10;
+const edited = qr.slice(0, middle) + (qr[middle] === 'A' ? 'B' : 'A') + qr.slice(middle + 1);
+check('edited QR is invalid', (await new Client().post('/api/registry/public/verify', { qr: edited })).data.valid === false);
+check('a corrected certificate needs the old one revoked first', (await registrar.post(`/api/registry/records/${id}/reissue`, { baby_name: 'Sok Dara', baby_sex: 'M', date_of_birth: child.date_of_birth, reason: 'too early' })).status === 409);
+await registrar.post(`/api/registry/records/${id}/revoke`, { reason: 'e2e revocation test' });
+check('revoked certificate is invalid', (await new Client().post('/api/registry/public/verify', { qr })).data.valid === false);
+const reissue = await registrar.post(`/api/registry/records/${id}/reissue`, { baby_name: 'Sok Darareach', baby_sex: 'M', date_of_birth: child.date_of_birth, reason: 'Name corrected at the request of the parents' });
+check('registrar corrects the record and issues a new number', reissue.status === 200 && reissue.data.nsaf_notified && reissue.data.replaces === approve.data.certificate_number && reissue.data.certificate_number !== approve.data.certificate_number, reissue.data);
+const fresh = (await parent.get('/api/registry/parent/children')).data.items.find((c: any) => c.id === id);
+check('parent sees the corrected certificate', fresh?.certificate?.number === reissue.data.certificate_number && !fresh.certificate.revoked && fresh.baby_name === 'Sok Darareach', fresh);
+check('new QR is valid with the corrected name', (await new Client().post('/api/registry/public/verify', { qr: fresh.certificate.qr })).data.baby_name === 'Sok Darareach');
+check('old QR stays invalid', (await new Client().post('/api/registry/public/verify', { qr })).data.valid === false);
+check('reissuing twice is refused', (await registrar.post(`/api/registry/records/${id}/reissue`, { baby_name: 'Sok Dara', baby_sex: 'M', date_of_birth: child.date_of_birth, reason: 'again' })).status === 409);
+
+section('Edge cases');
+const records = (await registrar.get('/api/registry/records')).data.items;
+const unnamed = records.find((r: any) => r.status === 'waiting_for_name');
+check('one baby is waiting for a name', !!unnamed);
+check('it cannot be approved yet', (await registrar.post(`/api/registry/records/${unnamed.id}/approve`)).status === 409);
+const mother = await parentLogin('000100001014');
+await mother.post(`/api/registry/parent/children/${unnamed.id}/name`, { name: 'Un Sreypich' });
+check('parent adds the name, record becomes New', (await registrar.get(`/api/registry/records/${unnamed.id}`)).data.status === 'new');
+const docs = records.find((r: any) => r.status === 'needs_documents');
+check('one record needs documents', docs?.status_reason === 'No marriage certificate on file', docs);
+check('approval needs the documents confirmed', (await registrar.post(`/api/registry/records/${docs.id}/approve`)).status === 409);
+check('then it can be approved', (await registrar.post(`/api/registry/records/${docs.id}/approve`, { documents_confirmed: true })).status === 200);
+const manual = records.find((r: any) => !r.mother_id_verified);
+check('failed ID check still reaches the registrar, flagged', !!manual);
+check('approval needs the manual check', (await registrar.post(`/api/registry/records/${manual.id}/approve`)).status === 409);
+check('twins are two separate records', records.filter((r: any) => r.baby_name?.startsWith('Ngin Sokh')).length === 2);
+
+section('Death notification');
+const death = await nurse.post('/api/hospital/deaths', { deceased_national_id: '000100001010', deceased_name: 'Kong Sreypov', died_on: new Date().toISOString().slice(0, 10), village_code: villages[0].code, cause: 'SECRET-CAUSE' });
+check('sent to the registry', death.data.delivered, death.data);
+const deaths = await registrar.get('/api/registry/deaths');
+check('cause of death never left the hospital', !deaths.text.includes('SECRET-CAUSE'));
+const approved = await registrar.post(`/api/registry/deaths/${death.data.id}/approve`);
+check('NSAF payments stopped and IDPoor updated', approved.data.payments_stopped === 1 && approved.data.idpoor_notified, approved.data);
+check('approving the same death twice is refused', (await registrar.post(`/api/registry/deaths/${death.data.id}/approve`)).status === 409);
+
+section('Statistics');
+const stats = await new Client().get('/api/registry/public/statistics');
+check('counts only, no references or names', !/BR-|000100|Sok/.test(stats.text), stats.text.slice(0, 200));
+
+section('Exchange console');
+for (const [scenario, status] of [['mother_address', 403], ['full_record', 403], ['wrong_purpose', 403], ['replay', 401], ['forged', 401]] as const) {
+  const r = await admin.post('/api/gateway/demo/attempt', { scenario });
+  check(`${scenario} is denied (${status})`, r.data.status === status, r.data);
+}
+const audit = await admin.get('/api/gateway/audit');
+check('denials are in the audit log with the reason', audit.data.items.some((e: any) => e.result === 'DENIED' && e.reason === 'field mother_address not allowed for NSAF / purpose FAMILY_PACKAGE_ELIGIBILITY'));
+check('audit log holds no national IDs or names', !/000100\d{6}|Sok Dara|Sreymom/.test(audit.text));
+check('no errors in the exchange', !audit.data.items.some((e: any) => e.result === 'ERROR'), audit.data.items.filter((e: any) => e.result === 'ERROR'));
+check('chain is intact', (await admin.post('/api/gateway/verify-integrity')).data.intact === true);
+await admin.post('/api/gateway/demo/tamper');
+const broken = await admin.post('/api/gateway/verify-integrity');
+check('tampering is detected', broken.data.intact === false && broken.data.broken_at > 0, broken.data);
+check('other staff cannot open the console', (await nsaf.get('/api/gateway/audit')).status === 401);
+
+section('Web surface');
+for (const path of ['/r1/KH-DEMO/GOV/MOP/idpoor/households/check', '/internal/admin/reset']) {
+  const r = await new Client().send('POST', path, {});
+  check(`${path} is not reachable from a browser`, !r.text.includes('"ok"') && r.text.includes('<!doctype html>'), r.status);
+}
+check('path traversal into /internal is not forwarded', !(await new Client().post('/api/registry/%2e%2e/%2e%2e/internal/admin/reset')).text.includes('signed by'));
+check('security headers set', (await new Client().get('/')).headers.get('content-security-policy')?.includes("default-src 'self'"));
+
+section('Isolation (docker)');
+const compose = (args: string[]) => {
+  try {
+    return { ok: true, out: execFileSync('docker', ['compose', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) };
+  } catch (e: any) {
+    return { ok: false, out: `${e.stdout}${e.stderr}` };
+  }
+};
+const psql = (user: string, passwordVar: string, database: string, sql: string) =>
+  compose(['exec', '-T', '-e', `PGPASSWORD=${process.env[passwordVar]}`, 'postgres', 'psql', '-h', 'postgres', '-U', user, '-d', database, '-tAc', sql]);
+check('hospital DB user can open its own database', psql('hospital_user', 'HOSPITAL_DB_PASSWORD', 'hospital_db', 'select 1').ok);
+const cross = psql('hospital_user', 'HOSPITAL_DB_PASSWORD', 'registry_db', 'select 1');
+check('hospital DB user cannot open the registry database', !cross.ok && /permission denied/.test(cross.out), cross.out);
+const nsafCross = psql('nsaf_user', 'NSAF_DB_PASSWORD', 'idpoor_db', 'select 1');
+check('NSAF DB user cannot open the IDPoor database', !nsafCross.ok && /permission denied/.test(nsafCross.out), nsafCross.out);
+const rewrite = psql('gateway_user', 'GATEWAY_DB_PASSWORD', 'gateway_db', 'delete from audit_log');
+check('gateway DB user cannot delete audit entries', !rewrite.ok && /permission denied/.test(rewrite.out), rewrite.out);
+const reach = compose(['exec', '-T', 'hospital', 'node', '-e', "fetch('http://registry:4002/health').then(()=>process.exit(0),()=>process.exit(1))"]);
+check('hospital cannot reach the registry directly over the network', !reach.ok);
+const logs = compose(['logs', '--no-color']);
+check('no national ID numbers in any container log', !/(?<![\w-])000100\d{6}(?![\w-])/.test(logs.out));
+
+await admin.post('/api/gateway/demo/reset');
+const clean = await admin.post('/api/gateway/verify-integrity');
+check('after reset the chain is intact again', clean.data.intact === true, clean.data);
+
+console.log(`\n${passes} passed, ${failures} failed`);
+process.exit(failures ? 1 : 0);

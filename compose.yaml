@@ -1,0 +1,5 @@
+# Run "docker compose up --build" from this folder. The definition lives in deploy/docker-compose.yml.
+name: born-registered
+include:
+  - path: deploy/docker-compose.yml
+    project_directory: .

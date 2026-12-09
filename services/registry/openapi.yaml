@@ -1,0 +1,516 @@
+openapi: 3.0.3
+info:
+  title: Civil registry (MoI / commune)
+  version: 1.0.0
+  description: Prototype with mock data. Registrar cookie br_registrar (own commune), parent cookie br_parent
+    (own children), or none for /public. State-changing requests need the X-CSRF-Token header.
+paths:
+  /api/registry/staff/login:
+    post:
+      summary: Registrar sign in
+      tags:
+        - people
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                username: {}
+                password: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/staff/me:
+    get:
+      summary: Current session and CSRF token
+      tags:
+        - people
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/staff/logout:
+    post:
+      summary: Sign out
+      tags:
+        - people
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/records:
+    get:
+      summary: Inbox for your commune
+      tags:
+        - people
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/records/{id}:
+    get:
+      summary: One record (403 for another commune)
+      tags:
+        - people
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/records/{id}/approve:
+    post:
+      summary: Approve and issue certificate
+      tags:
+        - people
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                documents_confirmed: {}
+                manual_id_check_confirmed: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/records/{id}/needs-documents:
+    post:
+      summary: Ask for documents
+      tags:
+        - people
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/records/{id}/revoke:
+    post:
+      summary: Revoke a certificate
+      tags:
+        - people
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/records/{id}/reissue:
+    post:
+      summary: Correct a revoked record and issue a new certificate
+      tags:
+        - people
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                baby_name: {}
+                baby_sex: {}
+                date_of_birth: {}
+                reason: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/records/{id}/retry-nsaf:
+    post:
+      summary: Tell NSAF again
+      tags:
+        - people
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/deaths:
+    get:
+      summary: Death notifications for your commune
+      tags:
+        - people
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/deaths/{id}/approve:
+    post:
+      summary: Register a death
+      tags:
+        - people
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/parent/start:
+    post:
+      summary: "Mock CamDigiKey: request a code"
+      tags:
+        - people
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                national_id: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/parent/verify:
+    post:
+      summary: "Mock CamDigiKey: confirm the code"
+      tags:
+        - people
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                challenge_id: {}
+                otp: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/parent/me:
+    get:
+      summary: Current parent session
+      tags:
+        - people
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/parent/logout:
+    post:
+      summary: Sign out
+      tags:
+        - people
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/parent/children:
+    get:
+      summary: Own children and certificates
+      tags:
+        - people
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/parent/children/{id}/family-package:
+    get:
+      summary: Family Package status
+      tags:
+        - people
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/parent/children/{id}/access-log:
+    get:
+      summary: Who viewed this record
+      tags:
+        - people
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/parent/children/{id}/name:
+    post:
+      summary: Add a missing name
+      tags:
+        - people
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/public/verify:
+    post:
+      summary: Verify a certificate QR
+      tags:
+        - people
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                qr: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/public/statistics:
+    get:
+      summary: Counts by commune, small numbers hidden
+      tags:
+        - people
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /internal/birth-notifications:
+    post:
+      summary: Exchange service registry/birth-notifications
+      description: "Reachable only through the gateway (signature checked). Callers: hospital [CIVIL_REGISTRATION]
+        receives birth_event_id, received"
+      tags:
+        - exchange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+                baby_ref: {}
+                baby_name: {}
+                baby_sex: {}
+                born_at: {}
+                weight_grams: {}
+                mother_national_id: {}
+                mother_name: {}
+                mother_dob: {}
+                mother_id_verified: {}
+                father_name: {}
+                village_code: {}
+                facility_code: {}
+                facility_name: {}
+                consent_given: {}
+      responses:
+        "200":
+          description: Only the fields the policy allows
+        "401":
+          description: Not signed by the gateway
+        "403":
+          description: Policy does not allow it
+  /internal/registration-status:
+    post:
+      summary: Exchange service registry/registration-status
+      description: "Reachable only through the gateway (signature checked). Callers: nsaf
+        [FAMILY_PACKAGE_ELIGIBILITY] receives birth_event_id, registration_status"
+      tags:
+        - exchange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+      responses:
+        "200":
+          description: Only the fields the policy allows
+        "401":
+          description: Not signed by the gateway
+        "403":
+          description: Policy does not allow it
+  /internal/death-notifications:
+    post:
+      summary: Exchange service registry/death-notifications
+      description: "Reachable only through the gateway (signature checked). Callers: hospital [CIVIL_REGISTRATION]
+        receives death_event_id, received"
+      tags:
+        - exchange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                death_event_id: {}
+                deceased_national_id: {}
+                deceased_name: {}
+                died_on: {}
+                village_code: {}
+                facility_name: {}
+      responses:
+        "200":
+          description: Only the fields the policy allows
+        "401":
+          description: Not signed by the gateway
+        "403":
+          description: Policy does not allow it

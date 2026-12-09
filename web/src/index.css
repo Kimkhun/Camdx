@@ -1,0 +1,71 @@
+@import "tailwindcss";
+
+/* Navy for structure, one blue for actions, a thin gold rule as the "official" accent.
+   Fonts are system fonts; the Khmer font is bundled with the app. */
+@theme {
+  --color-navy: #0a2a5e;
+  --color-navy-dark: #061c42;
+  --color-accent: #0b4fb3;
+  --color-accent-dark: #083c8a;
+  --color-accent-soft: #eef4fc;
+  --color-gold: #c9a447;
+  --color-canvas: #f3f5f9;
+  --font-sans: "Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans Khmer", sans-serif;
+}
+
+body {
+  background: var(--color-canvas);
+  color: #0f172a;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.field {
+  @apply mt-1.5 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-xs transition placeholder:text-slate-400 read-only:bg-slate-50 focus:border-accent focus:ring-3 focus:ring-accent/15 focus:outline-none;
+}
+.label {
+  @apply block text-[13px] font-semibold text-slate-700;
+}
+.hint {
+  @apply font-normal text-slate-400;
+}
+.th {
+  @apply px-4 py-2.5 text-left text-[11px] font-semibold tracking-wider whitespace-nowrap text-slate-500 uppercase;
+}
+.td {
+  @apply px-4 py-3 align-top text-sm;
+}
+.eyebrow {
+  @apply text-[11px] font-semibold tracking-[0.12em] uppercase;
+}
+
+/* A faint guilloche-like pattern for certificates and the sign-in panel. */
+.pattern {
+  background-image: radial-gradient(circle at 1px 1px, rgb(255 255 255 / 0.08) 1px, transparent 0);
+  background-size: 18px 18px;
+}
+.pattern-light {
+  background-image:
+    repeating-linear-gradient(45deg, rgb(11 79 179 / 0.035) 0 2px, transparent 2px 9px),
+    repeating-linear-gradient(-45deg, rgb(201 164 71 / 0.05) 0 2px, transparent 2px 9px);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.rise {
+  animation: rise 0.25s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rise {
+    animation: none;
+  }
+}

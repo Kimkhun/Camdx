@@ -1,0 +1,130 @@
+# Born Registered — exchange access policy.
+# DENY BY DEFAULT: a call is allowed only if a rule below matches the client AND the service
+# AND the purpose, and every field sent or asked for is on the list.
+
+members:
+  hospital:     { id: KH-DEMO/GOV/MOH/hospital-system,  label: Hospital (MoH) }
+  registry:     { id: KH-DEMO/GOV/MOI/civil-registry,   label: Civil Registry (MoI) }
+  national-id:  { id: KH-DEMO/GOV/MOI/national-id,      label: National ID (MoI) }
+  idpoor:       { id: KH-DEMO/GOV/MOP/idpoor,           label: IDPoor (MoP) }
+  nsaf:         { id: KH-DEMO/GOV/NSAF/family-package,  label: NSAF Family Package }
+  immunization: { id: KH-DEMO/GOV/MOH/immunization,     label: Immunization (MoH) }
+
+purposes:
+  CIVIL_REGISTRATION: Register a birth or death
+  FAMILY_PACKAGE_ELIGIBILITY: Check and deliver the NSAF Family Package
+  VACCINATION_SCHEDULE: Plan the newborn's vaccinations
+  PARENT_SIGN_IN: Confirm a parent's identity at sign-in
+  PARENT_SELF_SERVICE: Show a parent their own child's status
+  BENEFIT_STOP: Stop payments after a registered death
+  HOUSEHOLD_UPDATE: Update a household after a registered death
+
+rules:
+  # ---- Birth: hospital tells each agency only what that agency needs ----
+  - client: hospital
+    service: national-id/identity/verify
+    purposes: [CIVIL_REGISTRATION]
+    request_fields: [national_id, birth_event_id]
+    response_fields: [valid, full_name, date_of_birth]
+
+  - client: hospital
+    service: registry/birth-notifications
+    purposes: [CIVIL_REGISTRATION]
+    request_fields: [birth_event_id, baby_ref, baby_name, baby_sex, born_at, weight_grams,
+                     mother_national_id, mother_name, mother_dob, mother_id_verified,
+                     father_name, village_code, facility_code, facility_name, consent_given]
+    response_fields: [birth_event_id, received]
+
+  - client: hospital
+    service: nsaf/birth-notifications
+    purposes: [FAMILY_PACKAGE_ELIGIBILITY]
+    request_fields: [birth_event_id, baby_ref, baby_dob, commune_code, mother_national_id]
+    response_fields: [birth_event_id, received]
+
+  - client: hospital
+    service: immunization/birth-notifications
+    purposes: [VACCINATION_SCHEDULE]
+    request_fields: [birth_event_id, baby_ref, baby_dob, baby_sex, facility_code]
+    response_fields: [birth_event_id, received]
+
+  # ---- NSAF: a yes/no style answer only ----
+  - client: nsaf
+    service: idpoor/households/check
+    purposes: [FAMILY_PACKAGE_ELIGIBILITY]
+    request_fields: [national_id, birth_event_id]
+    response_fields: [status]
+
+  - client: nsaf
+    service: registry/registration-status
+    purposes: [FAMILY_PACKAGE_ELIGIBILITY]
+    request_fields: [birth_event_id]
+    response_fields: [birth_event_id, registration_status]
+
+  # ---- Registry: after approval, and on behalf of the signed-in parent ----
+  - client: registry
+    service: national-id/identity/verify
+    purposes: [PARENT_SIGN_IN]
+    request_fields: [national_id]
+    response_fields: [valid, full_name]
+
+  - client: registry
+    service: nsaf/registration-confirmed
+    purposes: [FAMILY_PACKAGE_ELIGIBILITY]
+    request_fields: [birth_event_id, registered_on]
+    response_fields: [birth_event_id, received]
+
+  - client: registry
+    service: nsaf/family-package/status
+    purposes: [PARENT_SELF_SERVICE]
+    request_fields: [birth_event_id]
+    response_fields: [eligibility, payment_status]
+
+  - client: registry
+    service: hospital/access-log/query
+    purposes: [PARENT_SELF_SERVICE]
+    request_fields: [birth_event_id]
+    response_fields: [items.action, items.actor, items.purpose, items.accessed_at]
+
+  - client: registry
+    service: nsaf/access-log/query
+    purposes: [PARENT_SELF_SERVICE]
+    request_fields: [birth_event_id]
+    response_fields: [items.action, items.actor, items.purpose, items.accessed_at]
+
+  - client: registry
+    service: immunization/access-log/query
+    purposes: [PARENT_SELF_SERVICE]
+    request_fields: [birth_event_id]
+    response_fields: [items.action, items.actor, items.purpose, items.accessed_at]
+
+  - client: registry
+    service: idpoor/access-log/query
+    purposes: [PARENT_SELF_SERVICE]
+    request_fields: [birth_event_id]
+    response_fields: [items.action, items.actor, items.purpose, items.accessed_at]
+
+  - client: registry
+    service: national-id/access-log/query
+    purposes: [PARENT_SELF_SERVICE]
+    request_fields: [birth_event_id]
+    response_fields: [items.action, items.actor, items.purpose, items.accessed_at]
+
+  # ---- Death (same pattern; cause of death never leaves the hospital) ----
+  - client: hospital
+    service: registry/death-notifications
+    purposes: [CIVIL_REGISTRATION]
+    request_fields: [death_event_id, deceased_national_id, deceased_name, died_on, village_code,
+                     facility_name]
+    response_fields: [death_event_id, received]
+
+  - client: registry
+    service: nsaf/death-registered
+    purposes: [BENEFIT_STOP]
+    request_fields: [birth_event_ids, registered_on]
+    response_fields: [received, stopped]
+
+  - client: registry
+    service: idpoor/death-registered
+    purposes: [HOUSEHOLD_UPDATE]
+    request_fields: [national_id, registered_on]
+    response_fields: [received]

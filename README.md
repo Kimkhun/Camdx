@@ -1,0 +1,167 @@
+# Born Registered
+
+**A baby born in a hospital should leave it already registered.**
+
+A prototype for CamDX Hackathon 2026: data exchange between government systems to improve a public service.
+**Everything is mock data. No real personal data. None of these systems is real or connected to government.**
+
+## The problem
+
+- **98%** of live births in Cambodia are delivered in a health facility.
+- **87%** of children under five have a birth certificate (92% are registered).
+
+Source: [Cambodia Demographic and Health Survey 2021–22, Summary Report (SR281)](https://dhsprogram.com/pubs/pdf/SR281/SR281.pdf).
+
+The hospital already knows about the birth. Today the family still collects documents, travels to the commune
+within 30 days, and a registrar types everything again. Benefits and vaccinations are separate processes.
+
+## How it works
+
+1. A nurse records the birth **once**, with the mother's national ID.
+2. A CamDX-style exchange sends each agency **only what it needs**.
+3. The commune registrar gets a prefilled record, checks it and approves. That issues the certificate.
+4. NSAF learns that an eligible baby was born and can pay once the birth is registered.
+5. Health gets a birth date and plans vaccinations.
+6. The parents get a signed QR certificate and a list of every office that used the record.
+
+```mermaid
+flowchart LR
+  N([Nurse]) --> H[Hospital<br/>MoH]
+  H -->|signed request| X{{Exchange gateway<br/>signature · policy · filter · audit}}
+  X -->|verify ID| ID[National ID<br/>MoI]
+  X -->|full record| R[Civil Registry<br/>MoI · commune]
+  X -->|ref, DOB, commune, mother ID| S[NSAF<br/>Family Package]
+  X -->|ref, DOB, sex, facility| V[Immunization<br/>MoH]
+  S -->|via exchange| P[IDPoor<br/>MoP]
+  R -->|registered| S
+  C([Registrar]) --> R
+  M([Parent]) --> R
+  Q([Anyone with a QR]) --> R
+```
+
+All agency-to-agency arrows pass through the gateway, including the ones drawn directly for readability.
+
+## Security and privacy design
+
+- **Deny by default.** [`deploy/policies.yaml`](deploy/policies.yaml) lists caller → service → purpose → fields that may be sent and received. Readable in 30 seconds.
+- **Signed requests.** Every system has its own Ed25519 key. Requests older than 60 s or replayed are refused.
+- **Two filters.** The provider returns only allowed fields; the gateway filters again.
+- **Data stays with its owner.** One database and database user per system, one Docker network per agency.
+- **Tamper-evident audit log.** A SHA-256 hash chain; metadata and hashes only, never payloads. It is not a blockchain.
+- **Roles scoped to a place**, checked on the server; 15-minute `HttpOnly` sessions with CSRF protection.
+- **Transparency.** Parents see who used their child's record, why and when.
+
+| Role | Can see | Cannot see |
+|---|---|---|
+| Nurse (own hospital) | births they submitted, delivery status | other hospitals, benefits, registry decisions |
+| Registrar (own commune) | full record for their commune | other communes, poverty status, payments |
+| NSAF officer | reference, birth date, commune, eligible, payment | names, address, full ID, medical data, poverty category |
+| Health officer (own province) | reference, birth date, sex, facility, vaccines | names, parents, IDs, benefits |
+| Parent (own children) | certificate, package status, access log | anyone else |
+| Exchange admin | who/what/when/why/result | payloads |
+| Public verifier | valid?, name, birth date, commune | everything else |
+
+Details and honest limits: [docs/security.md](docs/security.md).
+
+## How it maps to real CamDX
+
+CamDX is built on X-Road. We copy its shape: members identified as `KH-DEMO/GOV/<ministry>/<system>`,
+`POST /r1/{serviceId}` with an `X-Road-Client` header, signed and logged messages, access rights per client and
+service, and an exchange that carries data without storing it.
+
+We simplified a lot: one central gateway instead of a Security Server at each member, raw Ed25519 keys instead
+of certificates and mutual TLS, no timestamping authority or central configuration. Purpose codes and field-level
+lists are our own additions. See [docs/security.md](docs/security.md#3-what-we-took-from-x-road-and-what-we-simplified).
+
+## How to run
+
+Needs Docker Desktop. (Node 24+ only for the tests.)
+
+```bash
+cp .env.example .env          # then change the passwords
+docker compose up --build     # first build needs internet; later runs do not
+```
+
+Open <http://localhost:8088>. **Build once before the venue** so you do not depend on its network.
+
+With `DEMO_MODE=true` (as in `.env.example`) the sign-in pages open with the account and password already filled in, and the forms open with demo records. Just click **Sign in**.
+
+| Portal | Path | Account (password = `DEMO_PASSWORD`) |
+|---|---|---|
+| Nurse | `/hospital` | `nurse.sophea` (hospital 1), `nurse.vanna` (health centre 2) |
+| Registrar | `/commune` | `registrar.a`, `registrar.b`, `registrar.c` |
+| NSAF | `/nsaf` | `officer.nsaf` |
+| Health | `/health` | `officer.health` (province 1), `officer.health2` (province 2) |
+| Exchange console | `/exchange` | `admin.exchange` |
+| Parent (mock CamDigiKey) | `/parent` | national ID `000100004521`; the code is shown on screen |
+| Public verifier | `/verify` | none |
+| Statistics | `/dashboard` | none |
+
+**Reset demo** button on the exchange console reseeds everything in under a second on a laptop.
+
+**Real admin codes:** the official province, district, commune and village codes (2025 lists) come from DataEF, the
+Ministry of Economy and Finance's open-data portal, and are in `data/dataef_admin_codes.csv`. `npm run dataef`
+downloads them again. 113 ambiguous villages in the source (duplicate or malformed codes) are left out and listed
+with reasons in `data/dataef_excluded.csv` ([details](data/README.md)). The people and births are still mock.
+
+**Parent view on a real phone:** set `WEB_BIND=0.0.0.0` in `.env`, restart, open `http://<laptop-ip>:8088/parent`.
+Use only on a network you trust (there is no HTTPS). The camera scanner needs localhost or HTTPS.
+
+**Troubleshooting a build that fails with `EAI_AGAIN`** (the network's DNS is timing out): build the images with
+the registry address given explicitly, then start normally.
+
+```bash
+IP=$(docker run --rm --dns 8.8.8.8 node:24-alpine node -e "require('dns').resolve4('registry.npmjs.org',(e,a)=>console.log(a[0]))")
+docker build --add-host registry.npmjs.org:$IP -t born-registered-app .
+docker build --add-host registry.npmjs.org:$IP -t born-registered-web ./web
+docker compose up -d
+```
+
+## Tests
+
+```bash
+npm install
+npm test          # policy, filter, signatures, audit chain, QR, role checks, admin codes
+npm run typecheck
+npm run e2e       # against the running stack: the whole demo plus isolation checks (resets demo data)
+```
+
+## Demo
+
+[docs/demo-script.md](docs/demo-script.md) — 4 minutes, click by click. Pitch answers: [docs/pitch-notes.md](docs/pitch-notes.md).
+
+## Repository
+
+```
+gateway/    mini exchange: signature, policy, field filter, routing, audit log
+services/   hospital, registry, national-id, idpoor, nsaf, immunization (each with openapi.yaml)
+shared/     signing, policy, audit chain, sessions, database, admin codes, mock data
+web/        one React app with a portal per role
+deploy/     docker-compose, policies.yaml, init.sql, key setup, end-to-end check
+data/       admin codes, vaccine schedule
+docs/       system report, architecture, security, demo script, pitch notes
+```
+
+Start with the [system report](docs/system-report.md) to understand how everything fits together.
+
+## Limitations
+
+- All systems are mocks; no real data, no connection to CamDX, CamDigiKey, IDPoor or NSAF.
+- No TLS, file-based keys, single gateway instance (see [security.md](docs/security.md#8-known-limitations-say-these-before-a-judge-does)).
+- Eligibility rules and the vaccine schedule are illustrative.
+- Death notification covers adults with a national ID, from hospitals only.
+- A real rollout needs data-sharing agreements between Health, Interior, Planning and NSAF, and a legal basis for electronic birth notification.
+
+## Team
+
+| Role | Who |
+|---|---|
+| Web portals | Kimkhun |
+| Gateway and security | _fill in_ |
+| Agency services and mock data | _fill in_ |
+| Pitch and testing | _fill in_ |
+
+## Next steps
+
+Pilot in one province · health-centre and midwife app for births outside hospitals · village-chief notification for
+deaths at home · real X-Road Security Servers · CamDigiKey · anchoring the audit hash externally (for example on CamDL).
