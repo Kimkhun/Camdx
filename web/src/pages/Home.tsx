@@ -26,6 +26,36 @@ function PortalPhoto({ name, className }: { name: string; className: string }) {
   return <img src={`/images/${name}.webp`} alt="" loading="lazy" className={`w-full shrink-0 object-cover ${className}`} />;
 }
 
+function AgencyHub() {
+  const { t } = useI18n();
+
+  return (
+    <figure className="flex flex-1 flex-col justify-center rounded-2xl border border-border bg-surface px-4 py-4">
+      <div className="relative isolate mx-auto w-full max-w-72">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-1/6 inset-y-8 -z-10">
+          <div className="absolute inset-y-0 left-1/2 w-px bg-primary-200" />
+          <div className="absolute inset-x-0 top-0 h-6 rounded-b-xl border-x border-b border-primary-200" />
+          <div className="absolute inset-x-0 bottom-0 h-6 rounded-t-xl border-x border-t border-primary-200" />
+        </div>
+        <ul className="grid grid-cols-3 grid-rows-[2.5rem_3rem_2.5rem] justify-items-center gap-y-4">
+          {PARTICIPATING_AGENCIES.map(({ agency, nameKey }, index) => (
+            <li key={agency} className={index < 3 ? 'row-start-1' : 'row-start-3'}>
+              <span aria-hidden="true">
+                <AgencyCrest agency={agency} className="h-10 w-10" />
+              </span>
+              <span className="sr-only">{t(nameKey)}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="absolute top-1/2 left-1/2 flex w-44 max-w-[80%] -translate-1/2 items-center justify-center rounded-lg border border-primary-200 bg-primary-50 px-3 py-2.5 sm:w-48">
+          <BrandWordmark />
+        </div>
+      </div>
+      <figcaption className="mt-2 text-center text-sm text-ink-secondary">{t('footer.archSub1')}</figcaption>
+    </figure>
+  );
+}
+
 export default function Home() {
   const { t } = useI18n();
 
@@ -187,14 +217,7 @@ export default function Home() {
             </Link>
 
             <div className="flex flex-col gap-4">
-              <div className="flex flex-1 flex-col justify-center rounded-2xl border border-border bg-surface px-4 py-6 text-center">
-                <div className="flex items-center gap-3">
-                  <span aria-hidden="true" className="h-px flex-1 bg-primary-200" />
-                  <BrandWordmark className="w-44 min-w-0 sm:w-52" />
-                  <span aria-hidden="true" className="h-px flex-1 bg-primary-200" />
-                </div>
-                <p className="mt-2 text-sm text-ink-secondary">{t('footer.archSub1')}</p>
-              </div>
+              <AgencyHub />
               <Link to="/nsaf" className="group flex flex-1 flex-col items-start justify-center rounded-2xl border border-border bg-surface p-6">
                 <div className="flex items-center gap-3">
                   <AgencyCrest agency="nsaf" className="h-11 w-11" />
