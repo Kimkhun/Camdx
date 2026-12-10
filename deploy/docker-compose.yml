@@ -5,6 +5,7 @@
 
 x-app: &app
   image: born-registered-app
+  pull_policy: never
   restart: unless-stopped
   security_opt: [no-new-privileges:true]
   cap_drop: [ALL]

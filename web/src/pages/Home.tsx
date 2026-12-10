@@ -1,130 +1,233 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Footer, Icon, Masthead } from '../lib/ui.tsx';
-import type { IconName } from '../lib/ui.tsx';
+import { useI18n } from '../lib/i18n/index.tsx';
+import { AgencyCrest, ArchitectureCrest, BrandWordmark, FeatureGlyph, Footer, Icon, Navbar, PARTICIPATING_AGENCIES } from '../lib/ui.tsx';
 
-type Portal = { to: string; title: string; who: string; text: string; icon: IconName };
+function PortalCopy({ who, title, description }: { who?: string; title: string; description?: string }) {
+  return (
+    <div>
+      {who && <p className="mb-1 text-xs font-bold tracking-wide">{who}</p>}
+      <h3 className="text-2xl font-bold leading-tight tracking-tight lg:text-[27px]">{title}</h3>
+      {description && <p className="mt-2 text-sm leading-relaxed">{description}</p>}
+    </div>
+  );
+}
 
-const GROUPS: { title: string; note: string; items: Portal[] }[] = [
-  {
-    title: 'Agency staff',
-    note: 'Each office signs in to its own system and sees only its own part of the record.',
-    items: [
-      { to: '/hospital', title: 'Hospital', who: 'Nurse / midwife', text: 'Record a birth once, at the bedside.', icon: 'hospital' },
-      { to: '/commune', title: 'Commune office', who: 'Civil registrar', text: 'Review the prefilled record and approve it.', icon: 'commune' },
-      { to: '/nsaf', title: 'NSAF benefits', who: 'Benefits officer', text: 'Family Package queue — pays after registration.', icon: 'wallet' },
-      { to: '/health', title: 'Health', who: 'Vaccination officer', text: 'Newborns and the vaccines now due.', icon: 'health' },
-    ],
-  },
-  {
-    title: 'Families and the public',
-    note: 'No paperwork to carry. Anyone can check a certificate without signing in.',
-    items: [
-      { to: '/parent', title: 'Parent portal', who: 'Mother or father', text: 'Certificate, benefits and who viewed the record.', icon: 'phone' },
-      { to: '/verify', title: 'Verify a certificate', who: 'Schools, banks, anyone', text: 'Scan or paste the QR code.', icon: 'qr' },
-    ],
-  },
-  {
-    title: 'Oversight',
-    note: 'Proof that data moves only where a written policy allows.',
-    items: [
-      { to: '/exchange', title: 'Exchange console', who: 'Exchange operator', text: 'Live flow, access policy, tamper-evident log.', icon: 'exchange' },
-      { to: '/dashboard', title: 'Statistics', who: 'Planners, public', text: 'Registration rates by commune — counts only.', icon: 'chart' },
-    ],
-  },
-];
+function PortalAction({ label, className }: { label: string; className: string }) {
+  return (
+    <span className={`mt-4 inline-flex min-h-10 items-center gap-2 rounded-md px-4 py-2 text-sm font-semibold ${className}`}>
+      {label}
+      <Icon name="arrow" className="h-4 w-4 shrink-0 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" />
+    </span>
+  );
+}
 
-const STEPS: { icon: IconName; title: string; text: string }[] = [
-  { icon: 'hospital', title: 'Birth recorded', text: 'Nurse enters it once; the mother’s ID is checked.' },
-  { icon: 'exchange', title: 'Exchange', text: 'Each agency gets only the fields its policy allows.' },
-  { icon: 'commune', title: 'Registered', text: 'Registrar approves; a signed certificate is issued.' },
-  { icon: 'wallet', title: 'Benefits', text: 'NSAF pays the Family Package once registered.' },
-  { icon: 'phone', title: 'Family', text: 'Certificate on the phone, with an access log.' },
-];
+function PortalPhoto({ name, className }: { name: string; className: string }) {
+  return <img src={`/images/${name}.webp`} alt="" loading="lazy" className={`w-full shrink-0 object-cover ${className}`} />;
+}
 
 export default function Home() {
+  const { t } = useI18n();
+
   useEffect(() => {
-    document.title = 'Born Registered — prototype';
-  }, []);
+    document.title = t('home.pageTitle');
+  }, [t]);
+
   return (
-    <div className="flex min-h-screen flex-col">
-      <Masthead />
-      <section className="pattern border-b border-slate-200 bg-navy text-white">
-        <div className="mx-auto grid max-w-6xl gap-8 px-4 py-14 lg:grid-cols-[3fr_2fr] lg:items-center">
-          <div>
-            <p className="eyebrow text-gold">Birth registration · CamDX-style data exchange</p>
-            <h1 className="mt-3 text-4xl font-bold tracking-tight sm:text-5xl">Every baby leaves the hospital already registered.</h1>
-            <p className="mt-4 max-w-xl text-lg text-blue-100">
-              The hospital records the birth once. Each agency receives only what it needs, the commune approves, and the family gets a verifiable certificate on their phone — no forms, no trips, no retyping.
-            </p>
-            <div className="mt-7 flex flex-wrap gap-3">
-              <Link to="/hospital" className="inline-flex items-center gap-2 rounded-md bg-white px-5 py-2.5 text-sm font-semibold text-navy shadow-sm hover:bg-blue-50">
-                Start at the hospital <Icon name="arrow" className="h-4 w-4" strokeWidth={2.4} />
+    <div className="flex min-h-screen flex-col bg-white">
+      <Navbar />
+
+      {/* Band 1: Clean #FFFFFF Hero matching verify.gov.kh */}
+      <section className="bg-white">
+        <div className="mx-auto max-w-7xl px-4 py-8 md:py-12">
+          <div className="flex flex-col items-start gap-3 px-0 py-2 md:px-4">
+            <h1 className="max-w-[560px] text-[30px] font-bold leading-[1.33] text-[#333333] md:text-[36px] md:leading-[1.2]">
+              {t('home.heroTitle')}
+            </h1>
+            <p className="max-w-[700px] text-base leading-relaxed text-[#333333]">{t('home.heroSubtitle')}</p>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <Link
+                to="/verify"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-primary-500 px-4 py-2 text-base font-semibold leading-[1.2] text-white transition-all duration-200 ease-in-out hover:bg-primary-600 active:scale-[0.98] active:bg-primary-700 md:min-h-[40px]"
+              >
+                {t('home.heroPrimaryCta')}
               </Link>
-              <Link to="/exchange" className="inline-flex items-center gap-2 rounded-md border border-white/30 px-5 py-2.5 text-sm font-semibold text-white hover:bg-white/10">
-                Watch the exchange
+              <Link
+                to="/hospital"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-[#E2E8F0] bg-white px-4 py-2 text-base font-semibold leading-[1.2] text-[#2D3748] transition-all duration-200 ease-in-out hover:bg-[#EDF2F7] active:scale-[0.98] md:min-h-[40px]"
+              >
+                {t('home.heroSecondaryCta')}
+                <Icon name="arrow" className="h-4 w-4" />
               </Link>
             </div>
           </div>
-          <ul className="grid gap-3 text-sm">
-            {[
-              ['shield', 'Deny by default', 'No system can call another unless a written policy allows it.'],
-              ['eye', 'Minimum data', 'Fields are filtered twice — by the provider and at the exchange.'],
-              ['file', 'Tamper-evident log', 'Who asked, for what purpose, when — never the data itself.'],
-            ].map(([icon, title, text]) => (
-              <li key={title} className="flex gap-3 rounded-lg bg-white/[0.07] p-4 ring-1 ring-white/15">
-                <Icon name={icon as IconName} className="h-5 w-5 shrink-0 text-gold" />
-                <span>
-                  <span className="block font-semibold">{title}</span>
-                  <span className="text-blue-100">{text}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
         </div>
       </section>
 
-      <section className="border-b border-slate-200 bg-white">
-        <ol className="mx-auto grid max-w-6xl gap-px px-4 py-8 sm:grid-cols-5">
-          {STEPS.map((s, i) => (
-            <li key={s.title} className="relative flex flex-col items-start gap-2 p-3 sm:items-center sm:text-center">
-              {i < STEPS.length - 1 && <span className="absolute top-8 left-1/2 hidden h-px w-full bg-slate-200 sm:block" />}
-              <span className="relative z-10 flex h-10 w-10 items-center justify-center rounded-full bg-accent text-white ring-4 ring-white">
-                <Icon name={s.icon} className="h-5 w-5" />
-              </span>
-              <span className="text-[11px] font-bold text-accent">STEP {i + 1}</span>
-              <span className="font-semibold">{s.title}</span>
-              <span className="text-xs text-slate-500">{s.text}</span>
-            </li>
-          ))}
-        </ol>
+      {/* Band 2: Tinted Ice-Blue (#f2f8fc) 3-column value strip matching verify.gov.kh */}
+      <section className="bg-primary-50">
+        <div className="mx-auto flex max-w-7xl flex-col items-center gap-8 px-4 py-10">
+          <h2 className="max-w-[700px] text-center text-[24px] font-bold leading-[1.33] text-[#4A5568] md:text-[30px] md:leading-[1.2]">
+            {t('home.featuresHeading')}
+          </h2>
+
+          <div className="stagger-children grid w-full max-w-4xl gap-10 md:grid-cols-3 md:gap-14">
+            {[
+              { glyph: 'doc' as const, title: t('home.feature1Title'), desc: t('home.feature1Desc') },
+              { glyph: 'zoom' as const, title: t('home.feature2Title'), desc: t('home.feature2Desc') },
+              { glyph: 'check' as const, title: t('home.feature3Title'), desc: t('home.feature3Desc') },
+            ].map((item) => (
+              <div key={item.title} className="flex flex-col items-center gap-3 text-center">
+                <FeatureGlyph kind={item.glyph} className="h-16 w-16 text-primary-500" />
+                <h3 className="text-xl font-bold text-[#2D3748]">{item.title}</h3>
+                <p className="max-w-[260px] text-base text-[#4A5568]">{item.desc}</p>
+              </div>
+            ))}
+          </div>
+
+          <Link
+            to="/verify"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-primary-500 px-5 py-2 text-base font-semibold leading-[1.2] text-white transition-all duration-200 ease-in-out hover:bg-primary-600 active:scale-[0.98] active:bg-primary-700 md:min-h-[40px]"
+          >
+            {t('home.featuresCta')}
+          </Link>
+        </div>
       </section>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 space-y-10 px-4 py-10">
-        {GROUPS.map((g) => (
-          <section key={g.title}>
-            <div className="mb-4 flex flex-wrap items-end justify-between gap-2 border-b border-slate-200 pb-2">
-              <h2 className="text-lg font-bold text-slate-900">{g.title}</h2>
-              <p className="text-sm text-slate-500">{g.note}</p>
+      <section aria-labelledby="citizen-services" className="bg-white">
+        <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:py-16">
+          <div className="mb-7 max-w-3xl">
+            <h2 id="citizen-services" className="text-3xl font-bold tracking-tight text-ink-strong">
+              {t('home.citizensHeading')}
+            </h2>
+            <p className="mt-2 text-base leading-relaxed text-ink-secondary">{t('home.citizensNote')}</p>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-12">
+            <Link
+              to="/verify"
+              className="group relative isolate flex min-h-72 flex-col justify-end overflow-hidden rounded-2xl bg-primary-500 p-6 text-white min-[480px]:justify-center sm:col-span-2 lg:col-span-6 lg:min-h-[340px] lg:p-8"
+            >
+              <div aria-hidden="true" className="pointer-events-none absolute -top-16 -right-24 -z-10 size-80 rounded-full border-[42px] border-primary-300/20 lg:-right-18 lg:size-96" />
+              <img
+                src="/images/verify-certificate.webp"
+                alt=""
+                width={400}
+                height={406}
+                loading="lazy"
+                className="mb-4 h-24 w-auto self-end object-contain motion-safe:transition-transform motion-safe:group-hover:scale-105 min-[480px]:absolute min-[480px]:top-1/2 min-[480px]:right-7 min-[480px]:mb-0 min-[480px]:h-auto min-[480px]:w-[32%] min-[480px]:-translate-y-1/2"
+              />
+              <div className="min-[480px]:max-w-[60%]">
+                <PortalCopy who={t('portal.verify.who')} title={t('portal.verify.title')} description={t('portal.verify.desc')} />
+                <PortalAction label={t('home.heroPrimaryCta')} className="bg-white text-primary-700" />
+              </div>
+            </Link>
+
+            <Link to="/parent" className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-surface text-ink-strong lg:col-span-3">
+              <PortalPhoto name="home-parent" className="h-44 object-[center_45%]" />
+              <div className="flex flex-1 flex-col items-start justify-between p-6">
+                <PortalCopy who={t('portal.parent.who')} title={t('portal.parent.title')} description={t('portal.parent.desc')} />
+                <PortalAction label={t('common.open')} className="bg-primary-50 text-primary-700" />
+              </div>
+            </Link>
+
+            <Link to="/dashboard" className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-surface text-ink-strong lg:col-span-3">
+              <div aria-hidden="true" className="relative grid h-44 shrink-0 place-items-center overflow-hidden bg-primary-50">
+                <span className="absolute bottom-[-5rem] size-64 rounded-full border border-primary-200" />
+                <span className="absolute bottom-[-7rem] size-80 rounded-full border border-primary-200" />
+                <span className="relative grid size-24 -rotate-8 place-items-center rounded-2xl bg-white text-primary-500 shadow-sm motion-safe:transition-transform motion-safe:group-hover:rotate-0">
+                  <Icon name="chart" className="h-14 w-14" />
+                </span>
+              </div>
+              <div className="flex flex-1 flex-col items-start justify-between p-6">
+                <PortalCopy who={t('portal.dashboard.who')} title={t('portal.dashboard.title')} description={t('portal.dashboard.desc')} />
+                <PortalAction label={t('common.open')} className="bg-primary-50 text-primary-700" />
+              </div>
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="agency-portals" className="bg-primary-50 text-ink-strong">
+        <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:py-16">
+          <div className="mb-7 max-w-3xl">
+            <h2 id="agency-portals" className="text-3xl font-bold tracking-tight">
+              {t('home.staffHeading')}
+            </h2>
+            <p className="mt-2 text-base leading-relaxed text-ink-secondary">{t('home.staffNote')}</p>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Link to="/hospital" className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-surface">
+              <PortalPhoto name="home-hospital" className="h-52 object-[center_36%]" />
+              <div className="flex flex-1 flex-col items-start justify-between p-6">
+                <PortalCopy who={t('portal.hospital.who')} title={t('portal.hospital.title')} description={t('portal.hospital.desc')} />
+                <PortalAction label={t('home.launchSystem')} className="bg-primary-50 text-primary-700" />
+              </div>
+            </Link>
+
+            <Link
+              to="/exchange"
+              className="group relative isolate flex flex-col justify-end overflow-hidden rounded-2xl border border-border bg-primary-100 sm:min-h-[360px] lg:col-span-2 lg:justify-center lg:p-6"
+            >
+              <PortalPhoto name="home-exchange" className="h-52 object-[center_43%] sm:absolute sm:inset-0 sm:-z-10 sm:h-full sm:object-[66%_center]" />
+              <div className="m-3 flex flex-col items-start rounded-xl bg-surface p-5 sm:max-w-[19rem] lg:m-0 lg:p-6 xl:max-w-[21rem]">
+                <ArchitectureCrest kind="camdx" className="mb-3 size-12 p-1.5" />
+                <PortalCopy who={t('portal.exchange.who')} title={t('portal.exchange.title')} description={t('portal.exchange.desc')} />
+                <PortalAction label={t('home.openConsole')} className="bg-primary-500 text-white" />
+              </div>
+            </Link>
+
+            <Link to="/commune" className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-surface p-4">
+              <PortalPhoto name="home-commune" className="h-48 rounded-xl object-[center_36%]" />
+              <div className="flex flex-1 flex-col items-start justify-between px-2 pt-4 pb-2">
+                <PortalCopy who={t('portal.commune.who')} title={t('portal.commune.title')} description={t('portal.commune.desc')} />
+                <PortalAction label={t('home.launchSystem')} className="bg-primary-50 text-primary-700" />
+              </div>
+            </Link>
+
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-1 flex-col justify-center rounded-2xl border border-border bg-surface px-4 py-6 text-center">
+                <div className="flex items-center gap-3">
+                  <span aria-hidden="true" className="h-px flex-1 bg-primary-200" />
+                  <BrandWordmark className="w-44 min-w-0 sm:w-52" />
+                  <span aria-hidden="true" className="h-px flex-1 bg-primary-200" />
+                </div>
+                <p className="mt-2 text-sm text-ink-secondary">{t('footer.archSub1')}</p>
+              </div>
+              <Link to="/nsaf" className="group flex flex-1 flex-col items-start justify-center rounded-2xl border border-border bg-surface p-6">
+                <div className="flex items-center gap-3">
+                  <AgencyCrest agency="nsaf" className="h-11 w-11" />
+                  <PortalCopy title={t('portal.nsaf.title')} />
+                </div>
+                <p className="mt-3 text-sm leading-relaxed">{t('portal.nsaf.desc')}</p>
+                <PortalAction label={t('home.launchSystem')} className="bg-primary-50 text-primary-700" />
+              </Link>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {g.items.map((p) => (
-                <Link key={p.to} to={p.to} className="group flex flex-col rounded-lg border border-slate-200 bg-white p-5 shadow-xs transition hover:-translate-y-0.5 hover:border-accent hover:shadow-md">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-accent-soft text-accent transition group-hover:bg-accent group-hover:text-white">
-                    <Icon name={p.icon} className="h-6 w-6" />
-                  </span>
-                  <span className="eyebrow mt-4 text-slate-400">{p.who}</span>
-                  <span className="mt-0.5 font-semibold text-slate-900">{p.title}</span>
-                  <span className="mt-1 flex-1 text-sm text-slate-500">{p.text}</span>
-                  <span className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-accent">
-                    Open <Icon name="arrow" className="h-4 w-4 transition group-hover:translate-x-0.5" strokeWidth={2.4} />
-                  </span>
-                </Link>
-              ))}
+
+            <div className="flex flex-col gap-4 sm:col-span-2 lg:col-span-1">
+              <div className="rounded-2xl border border-border bg-surface px-4 py-3">
+                <p className="mb-2 text-sm font-semibold">{t('footer.collaboration')}</p>
+                <ul className="grid grid-cols-6 justify-items-center gap-1">
+                  {PARTICIPATING_AGENCIES.map(({ agency }) => (
+                    <li key={agency} className="flex">
+                      <AgencyCrest agency={agency} className="h-8 w-8" />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <Link to="/health" className="group relative isolate flex min-h-[304px] flex-1 flex-col justify-end overflow-hidden rounded-2xl border border-border bg-primary-100 p-3">
+                <PortalPhoto name="home-health" className="absolute inset-0 -z-10 h-full object-[center_32%]" />
+                <div className="rounded-xl bg-surface p-4">
+                  <PortalCopy title={t('portal.health.title')} description={t('portal.health.desc')} />
+                  <PortalAction label={t('home.launchSystem')} className="bg-primary-50 text-primary-700" />
+                </div>
+              </Link>
             </div>
-          </section>
-        ))}
-      </main>
+          </div>
+        </div>
+      </section>
+
       <Footer />
     </div>
   );

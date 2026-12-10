@@ -7,5 +7,6 @@ const target = process.env.WEB_API_TARGET;
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  build: { assetsInlineLimit: 0 },
   server: target ? { proxy: { '/api': { target } } } : {},
 });

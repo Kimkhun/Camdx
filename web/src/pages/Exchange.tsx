@@ -1,32 +1,67 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, time } from '../lib/api.ts';
-import { Alert, Button, Card, Empty, Icon, Pill, StaffPortal, Stat, Tabs, cx, useAction, usePoll } from '../lib/ui.tsx';
-import type { StaffSession } from '../lib/ui.tsx';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api } from '../lib/api.ts';
+import { useI18n } from '../lib/i18n/index.tsx';
+import type { TranslationKey } from '../lib/i18n/index.tsx';
+import {
+  AgencyCrest,
+  AgencyShell,
+  Alert,
+  Button,
+  Card,
+  ConfirmDialog,
+  Empty,
+  Icon,
+  Pill,
+  SegmentedControl,
+  Select,
+  cx,
+  useAction,
+  usePoll,
+} from '../lib/ui.tsx';
+import type { AgencyKey, StaffSession } from '../lib/ui.tsx';
 
-type Entry = { seq: number; ts: string; client: string; service: string; purpose: string; result: 'ALLOWED' | 'DENIED' | 'ERROR'; status_code: number; reason: string; request_hash: string; entry_hash: string; user_id: string; stripped_fields: string };
-type Policy = { members: Record<string, { id: string; label: string }>; purposes: Record<string, string>; rules: { client: string; service: string; purposes: string[]; request_fields: string[]; response_fields: string[] }[] };
+type ExchangeNav = 'monitor' | 'audit' | 'policy';
 
-// ───────────────────────── Live flow diagram ─────────────────────────
-const NODES: Record<string, { x: number; y: number; title: string; sub: string }> = {
-  hospital: { x: 100, y: 190, title: 'Hospital', sub: 'MoH' },
-  registry: { x: 800, y: 60, title: 'Civil Registry', sub: 'MoI · commune' },
-  nsaf: { x: 800, y: 190, title: 'NSAF', sub: 'Family Package' },
-  immunization: { x: 800, y: 320, title: 'Immunization', sub: 'MoH' },
-  'national-id': { x: 290, y: 45, title: 'National ID', sub: 'MoI' },
-  idpoor: { x: 290, y: 335, title: 'IDPoor', sub: 'MoP' },
+type Entry = {
+  seq: number;
+  ts: string;
+  client: string;
+  service: string;
+  purpose: string;
+  result: 'ALLOWED' | 'DENIED' | 'ERROR';
+  status_code: number;
+  reason: string;
+  request_hash: string;
+  entry_hash: string;
+  user_id: string;
+  stripped_fields: string;
+};
+
+type Policy = {
+  members: Record<string, { id: string; label: string }>;
+  purposes: Record<string, string>;
+  rules: { client: string; service: string; purposes: string[]; request_fields: string[]; response_fields: string[] }[];
+};
+
+const NODE_COORDS: Record<string, { x: number; y: number; titleKey: TranslationKey; subKey: TranslationKey }> = {
+  hospital: { x: 100, y: 190, titleKey: 'exchange.nodeHospital', subKey: 'exchange.nodeHospitalSub' },
+  registry: { x: 800, y: 60, titleKey: 'exchange.nodeRegistry', subKey: 'exchange.nodeRegistrySub' },
+  nsaf: { x: 800, y: 190, titleKey: 'exchange.nodeNsaf', subKey: 'exchange.nodeNsafSub' },
+  immunization: { x: 800, y: 320, titleKey: 'exchange.nodeImmunization', subKey: 'exchange.nodeImmunizationSub' },
+  'national-id': { x: 290, y: 45, titleKey: 'exchange.nodeNationalId', subKey: 'exchange.nodeNationalIdSub' },
+  idpoor: { x: 290, y: 335, titleKey: 'exchange.nodeIdpoor', subKey: 'exchange.nodeIdpoorSub' },
 };
 const HUB = { x: 450, y: 190 };
-const COLOR = { ALLOWED: '#0b4fb3', DENIED: '#dc2626', ERROR: '#d97706' };
+const COLOR = { ALLOWED: '#014f99', DENIED: '#dc2626', ERROR: '#d97706' };
 
 type Pulse = { key: number; entry: Entry; delay: number };
 
 function Dot({ pulse, done }: { pulse: Pulse; done: () => void }) {
   const ref = useRef<SVGGElement>(null);
   useEffect(() => {
-    const from = NODES[pulse.entry.client] ?? { x: HUB.x, y: 20 };
-    const to = NODES[pulse.entry.service.split('/')[0]];
+    const from = NODE_COORDS[pulse.entry.client] ?? { x: HUB.x, y: 20 };
+    const to = NODE_COORDS[pulse.entry.service.split('/')[0]];
     const at = (p: { x: number; y: number }) => `translate(${p.x}px, ${p.y}px)`;
-    // A refused request stops at the exchange: it never reaches the other agency.
     const path = pulse.entry.result === 'DENIED' || !to ? [from, HUB, HUB] : [from, HUB, to];
     const animation = ref.current!.animate(
       path.map((p, i) => ({ transform: at(p), opacity: i === 2 ? 0.2 : 1 })),
@@ -48,32 +83,53 @@ function Dot({ pulse, done }: { pulse: Pulse; done: () => void }) {
 }
 
 function Flow({ pulses, remove, active }: { pulses: Pulse[]; remove: (key: number) => void; active: Record<string, string> }) {
-  const box = (id: string, n: { x: number; y: number; title: string; sub: string }, wide = 150) => (
+  const { t } = useI18n();
+  const box = (id: string, n: { x: number; y: number; titleKey: TranslationKey; subKey: TranslationKey }, wide = 160) => (
     <g key={id}>
-      <rect x={n.x - wide / 2} y={n.y - 32} width={wide} height={64} rx={12} fill={active[id] ? '#eef4fc' : '#fff'} stroke={active[id] ?? '#cbd5e1'} strokeWidth={active[id] ? 3 : 1.5} style={{ transition: 'all .3s' }} />
-      <text x={n.x} y={n.y - 4} textAnchor="middle" fontSize="16" fontWeight="700" fill="#0f172a">
-        {n.title}
+      <rect
+        x={n.x - wide / 2}
+        y={n.y - 32}
+        width={wide}
+        height={64}
+        rx={12}
+        fill={active[id] ? '#f2f8fc' : '#fff'}
+        stroke={active[id] ?? '#CBD5E0'}
+        strokeWidth={active[id] ? 2.5 : 1.5}
+        style={{ transition: 'all .3s' }}
+      />
+      <text x={n.x} y={n.y - 4} textAnchor="middle" fontSize="15" fontWeight="700" fill="#1d1d1f">
+        {t(n.titleKey)}
       </text>
-      <text x={n.x} y={n.y + 17} textAnchor="middle" fontSize="12" fill="#64748b">
-        {n.sub}
+      <text x={n.x} y={n.y + 17} textAnchor="middle" fontSize="12" fill="#596579">
+        {t(n.subKey)}
       </text>
     </g>
   );
+
   return (
-    <svg viewBox="0 0 900 390" className="h-auto w-full" role="img" aria-label="Live message flow between agencies through the exchange">
-      {Object.entries(NODES).map(([id, n]) => (
-        <line key={id} x1={n.x} y1={n.y} x2={HUB.x} y2={HUB.y} stroke={active[id] ?? '#e2e8f0'} strokeWidth={active[id] ? 3 : 2} strokeDasharray={active[id] ? undefined : '5 6'} />
+    <svg viewBox="0 0 900 390" className="h-auto w-full" role="img" aria-label={t('exchange.liveFlowTitle')}>
+      {Object.entries(NODE_COORDS).map(([id, n]) => (
+        <line
+          key={id}
+          x1={n.x}
+          y1={n.y}
+          x2={HUB.x}
+          y2={HUB.y}
+          stroke={active[id] ?? '#E2E8F0'}
+          strokeWidth={active[id] ? 3 : 2}
+          strokeDasharray={active[id] ? undefined : '5 6'}
+        />
       ))}
-      {Object.entries(NODES).map(([id, n]) => box(id, n))}
-      <circle cx={HUB.x} cy={HUB.y} r={68} fill="#0a2a5e" stroke="#c9a447" strokeWidth={3} />
-      <text x={HUB.x} y={HUB.y - 6} textAnchor="middle" fontSize="18" fontWeight="800" fill="#fff">
-        Exchange
+      {Object.entries(NODE_COORDS).map(([id, n]) => box(id, n))}
+      <circle cx={HUB.x} cy={HUB.y} r={70} fill="#014f99" stroke="#83c7fc" strokeWidth={3} />
+      <text x={HUB.x} y={HUB.y - 7} textAnchor="middle" fontSize="17" fontWeight="700" fill="#fff">
+        {t('exchange.hubTitle')}
       </text>
-      <text x={HUB.x} y={HUB.y + 16} textAnchor="middle" fontSize="11" fill="#bfdbfe">
-        verify · policy · filter
+      <text x={HUB.x} y={HUB.y + 14} textAnchor="middle" fontSize="11" fill="#b1e1ff">
+        {t('exchange.hubSub1')}
       </text>
-      <text x={HUB.x} y={HUB.y + 31} textAnchor="middle" fontSize="11" fill="#bfdbfe">
-        log (no payloads)
+      <text x={HUB.x} y={HUB.y + 30} textAnchor="middle" fontSize="11" fill="#b1e1ff">
+        {t('exchange.hubSub2')}
       </text>
       {pulses.map((p) => (
         <Dot key={p.key} pulse={p} done={() => remove(p.key)} />
@@ -91,7 +147,7 @@ function useFlow(entries: Entry[] | undefined) {
     if (!entries) return;
     const top = entries[0]?.seq ?? 0;
     if (seen.current === undefined || top < seen.current) {
-      seen.current = top; // first load, or the log was reset
+      seen.current = top;
       return;
     }
     const fresh = entries.filter((e) => e.seq > seen.current!).reverse().slice(-14);
@@ -101,46 +157,192 @@ function useFlow(entries: Entry[] | undefined) {
     fresh.forEach((e, i) => {
       const ids = [e.client, ...(e.result === 'DENIED' ? [] : [e.service.split('/')[0]])];
       setTimeout(() => setActive((a) => ({ ...a, ...Object.fromEntries(ids.map((id) => [id, COLOR[e.result]])) })), i * 220);
-      setTimeout(() => setActive((a) => Object.fromEntries(Object.entries(a).filter(([k]) => !ids.includes(k)))), i * 220 + 1600);
+      setTimeout(
+        () => setActive((a) => Object.fromEntries(Object.entries(a).filter(([k]) => !ids.includes(k)))),
+        i * 220 + 1600,
+      );
     });
   }, [entries]);
 
   return { pulses, active, remove: useCallback((key: number) => setPulses((p) => p.filter((x) => x.key !== key)), []) };
 }
 
-// ───────────────────────── Policy ─────────────────────────
-function PolicyTable({ policy }: { policy: Policy }) {
-  const keys = Object.keys(policy.members);
-  const label = (k: string) => policy.members[k]?.label ?? k;
+const MEMBER_CREST: Record<string, AgencyKey> = {
+  hospital: 'hospital',
+  registry: 'registry',
+  'national-id': 'nationalId',
+  nsaf: 'nsaf',
+  idpoor: 'idpoor',
+  immunization: 'immunization',
+};
+
+function MemberBadge({ id, label }: { id: string; label: string }) {
+  const crest = MEMBER_CREST[id];
   return (
-    <div className="space-y-4">
-      <Card title="Who may call whom (deny by default)" icon="shield" flush>
+    <span className="inline-flex items-center gap-2">
+      {crest && <AgencyCrest agency={crest} className="h-6 w-6 shrink-0" />}
+      <span className="font-semibold text-[#1d1d1f]">{label}</span>
+    </span>
+  );
+}
+
+function FieldChips({ fields, tone }: { fields: string[]; tone: 'send' | 'receive' }) {
+  const { t } = useI18n();
+  if (!fields.length) {
+    return <span className="text-xs italic text-[#596579]">{t('exchange.policyNoFields')}</span>;
+  }
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {fields.map((f) => (
+        <span
+          key={f}
+          className={cx(
+            'inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium',
+            tone === 'send'
+              ? 'border-[#E2E8F0] bg-[#f8f9fb] text-[#333333]'
+              : 'border-primary-200 bg-primary-50/70 text-primary-800',
+          )}
+        >
+          {f.replace('items.', '')}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function PolicyTable({ policy }: { policy: Policy }) {
+  const { t } = useI18n();
+  const keys = Object.keys(policy.members);
+  const label = useCallback((k: string) => policy.members[k]?.label ?? k, [policy.members]);
+  const [selectedPair, setSelectedPair] = useState<{ client: string; provider: string } | null>(null);
+  const [callerFilter, setCallerFilter] = useState<string>('all');
+  const [search, setSearch] = useState('');
+
+  const callerOptions = useMemo(
+    () => [
+      { value: 'all', label: t('exchange.policyAllCallers') },
+      ...keys.map((k) => ({ value: k, label: label(k), sublabel: k })),
+    ],
+    [keys, label, t],
+  );
+
+  const term = search.trim().toLowerCase();
+  const filteredRules = useMemo(
+    () =>
+      policy.rules.filter((r) => {
+        const provider = r.service.split('/')[0];
+        if (selectedPair && (r.client !== selectedPair.client || provider !== selectedPair.provider)) return false;
+        if (callerFilter !== 'all' && r.client !== callerFilter) return false;
+        if (term) {
+          const hay = [
+            r.client,
+            label(r.client),
+            provider,
+            label(provider),
+            r.service,
+            ...r.purposes,
+            ...r.request_fields,
+            ...r.response_fields,
+          ]
+            .join(' ')
+            .toLowerCase();
+          if (!hay.includes(term)) return false;
+        }
+        return true;
+      }),
+    [policy.rules, selectedPair, callerFilter, term, label],
+  );
+
+  const hasFilter = Boolean(selectedPair || callerFilter !== 'all' || term);
+  const clearFilters = () => {
+    setSelectedPair(null);
+    setCallerFilter('all');
+    setSearch('');
+  };
+
+  return (
+    <div className="space-y-5 stagger-children">
+      {/* 4-Metric Policy Posture Strip */}
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#E2E8F0] shadow-2xs sm:grid-cols-4">
+        <div className="bg-white px-4 py-3.5 sm:px-5">
+          <p className="text-2xl font-bold text-[#1d1d1f] tabular-nums">{keys.length}</p>
+          <p className="text-xs font-semibold text-[#596579]">{t('exchange.policyAgencies')}</p>
+        </div>
+        <div className="bg-white px-4 py-3.5 sm:px-5">
+          <p className="text-2xl font-bold text-primary-600 tabular-nums">{policy.rules.length}</p>
+          <p className="text-xs font-semibold text-[#596579]">{t('exchange.policyRulesCount')}</p>
+        </div>
+        <div className="bg-white px-4 py-3.5 sm:px-5">
+          <p className="text-2xl font-bold text-emerald-700 tabular-nums">{Object.keys(policy.purposes).length}</p>
+          <p className="text-xs font-semibold text-[#596579]">{t('exchange.policyPurposes')}</p>
+        </div>
+        <div className="flex flex-col justify-center bg-white px-4 py-3.5 sm:px-5">
+          <div className="flex items-center">
+            <Pill tone="red">{t('exchange.policyDenyDefault')}</Pill>
+          </div>
+          <p className="mt-1.5 text-xs font-semibold text-[#596579]">{t('exchange.policyPosture')}</p>
+        </div>
+      </div>
+
+      {/* Interactive Trust Matrix */}
+      <Card
+        title={t('exchange.matrixTitle')}
+        subtitle={t('exchange.matrixHint')}
+        icon="shield"
+        flush
+        action={
+          selectedPair && (
+            <Button variant="ghost" icon="x" className="!min-h-[32px] !px-2.5 text-xs" onClick={() => setSelectedPair(null)}>
+              {t('exchange.policyClearFilter')}
+            </Button>
+          )
+        }
+      >
         <div className="overflow-x-auto">
           <table className="w-full min-w-max text-center">
-            <thead className="border-b border-slate-200 bg-slate-50">
+            <thead className="border-b border-[#E2E8F0] bg-[#f8f9fb]">
               <tr>
-                <th className="th">Caller ↓ · Provider →</th>
+                <th className="th sticky left-0 z-10 border-r border-[#E2E8F0]/80 bg-[#f8f9fb] px-3 text-left">
+                  {t('exchange.matrixCorner')}
+                </th>
                 {keys.map((k) => (
-                  <th key={k} className="th text-center">
-                    {label(k)}
+                  <th key={k} className="th px-1.5 py-2.5 text-center text-[11px]">
+                    <div className="inline-flex flex-col items-center gap-1">
+                      {MEMBER_CREST[k] && <AgencyCrest agency={MEMBER_CREST[k]} className="h-6 w-6" />}
+                      <span className="max-w-[88px] leading-tight whitespace-normal">{label(k)}</span>
+                    </div>
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-[#E2E8F0]/70">
               {keys.map((client) => (
-                <tr key={client}>
-                  <th className="td text-left font-semibold">{label(client)}</th>
+                <tr key={client} className="group transition-colors duration-150 ease-in-out hover:bg-[#f8f9fb]">
+                  <th className="td sticky left-0 z-10 border-r border-[#E2E8F0]/80 bg-white px-3 text-left whitespace-nowrap group-hover:bg-[#f8f9fb]">
+                    <MemberBadge id={client} label={label(client)} />
+                  </th>
                   {keys.map((provider) => {
                     const rules = policy.rules.filter((r) => r.client === client && r.service.split('/')[0] === provider);
+                    const active = selectedPair?.client === client && selectedPair?.provider === provider;
                     return (
-                      <td key={provider} className={cx('td', rules.length ? 'bg-emerald-50' : '')}>
+                      <td key={provider} className="td px-2 py-3 text-center align-middle">
                         {rules.length ? (
-                          <span className="font-semibold text-emerald-700" title={rules.map((r) => r.service).join('\n')}>
-                            ✓ {rules.length}
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPair(active ? null : { client, provider })}
+                            title={rules.map((r) => r.service).join('\n')}
+                            className={cx(
+                              'inline-flex min-h-[32px] cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-xs font-bold transition-all duration-150 ease-in-out active:scale-95',
+                              active
+                                ? 'bg-primary-500 text-white shadow-xs ring-2 ring-primary-300'
+                                : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100',
+                            )}
+                          >
+                            <Icon name="check" className="h-3.5 w-3.5" />
+                            <span>{rules.length}</span>
+                          </button>
                         ) : (
-                          <span className="text-slate-300">—</span>
+                          <span className="text-[#CBD5E0]">—</span>
                         )}
                       </td>
                     );
@@ -151,246 +353,489 @@ function PolicyTable({ policy }: { policy: Policy }) {
           </table>
         </div>
       </Card>
-      <Card title={`All ${policy.rules.length} rules — deploy/policies.yaml`} icon="file" flush>
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="border-b border-slate-200 bg-slate-50">
-              <tr>
-                {['Caller', 'Service', 'Purpose', 'May send', 'May receive'].map((h) => (
-                  <th key={h} className="th">
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {policy.rules.map((r) => (
-                <tr key={`${r.client}-${r.service}`}>
-                  <td className="td font-semibold whitespace-nowrap">{label(r.client)}</td>
-                  <td className="td font-mono text-xs whitespace-nowrap">{r.service}</td>
-                  <td className="td text-xs">{r.purposes.join(', ')}</td>
-                  <td className="td font-mono text-xs text-slate-500">{r.request_fields.join(', ')}</td>
-                  <td className="td font-mono text-xs">{r.response_fields.map((f) => f.replace('items.', '')).join(', ')}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+
+      {/* Interactive Rule Inspector */}
+      <Card
+        title={t('exchange.rulesTitle', { count: filteredRules.length })}
+        icon="file"
+        flush
+        action={
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <div className="w-full sm:w-48">
+              <Select
+                compact
+                value={callerFilter}
+                onChange={setCallerFilter}
+                options={callerOptions}
+                className="!mt-0"
+                ariaLabel={t('exchange.colCaller')}
+              />
+            </div>
+            <div className="relative w-full sm:w-64">
+              <Icon name="search" className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-[#596579]" />
+              <input
+                type="search"
+                className="h-[34px] w-full rounded-lg border border-[#E2E8F0] bg-[#f8f9fb] pr-3 pl-8 text-sm text-[#1d1d1f] placeholder:text-[#596579] transition-colors duration-150 ease-in-out focus:border-primary-500 focus:bg-white focus:outline-none"
+                placeholder={t('exchange.policySearchPlaceholder')}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                aria-label={t('exchange.policySearchPlaceholder')}
+              />
+            </div>
+            {hasFilter && (
+              <Button variant="ghost" icon="x" className="!min-h-[34px] !px-2.5 text-xs" onClick={clearFilters}>
+                {t('exchange.policyClearFilter')}
+              </Button>
+            )}
+          </div>
+        }
+      >
+        {selectedPair && (
+          <div className="flex items-center justify-between border-b border-[#E2E8F0] bg-primary-50/70 px-5 py-2.5 text-xs font-semibold text-primary-700">
+            <span className="flex items-center gap-2">
+              <Icon name="shield" className="h-4 w-4" />
+              <span>
+                {label(selectedPair.client)} → {label(selectedPair.provider)}
+              </span>
+            </span>
+            <button type="button" onClick={() => setSelectedPair(null)} className="cursor-pointer underline hover:no-underline">
+              {t('exchange.policyClearFilter')}
+            </button>
+          </div>
+        )}
+
+        {!filteredRules.length ? (
+          <Empty icon="shield">{t('exchange.policyNoMatch')}</Empty>
+        ) : (
+          <div className="divide-y divide-[#E2E8F0]/80">
+            {filteredRules.map((r) => {
+              const provider = r.service.split('/')[0];
+              const responseList = r.response_fields.filter(Boolean);
+              const requestList = r.request_fields.filter(Boolean);
+              return (
+                <div key={`${r.client}-${r.service}`} className="space-y-3 p-5 transition-colors duration-150 ease-in-out hover:bg-[#f8fafc] sm:px-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <MemberBadge id={r.client} label={label(r.client)} />
+                      <Icon name="arrow" className="h-4 w-4 text-[#596579]" />
+                      <MemberBadge id={provider} label={label(provider)} />
+                      <span className="max-w-full break-all rounded-md border border-[#E2E8F0] bg-[#f5f5f7] px-2.5 py-0.5 font-mono text-xs font-semibold text-[#333333] sm:break-normal">
+                        {r.service}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {r.purposes.map((p) => (
+                        <Pill key={p} tone="blue">
+                          <span title={policy.purposes[p] ?? p}>{p}</span>
+                        </Pill>
+                      ))}
+                    </div>
+                  </div>
+
+                  {r.purposes[0] && policy.purposes[r.purposes[0]] && (
+                    <p className="text-xs text-[#596579]">{policy.purposes[r.purposes[0]]}</p>
+                  )}
+
+                  <div className="grid min-w-0 grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
+                    <div className="rounded-lg border border-[#E2E8F0]/80 bg-white p-3">
+                      <div className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold text-[#4A5568]">
+                        <span>{t('exchange.colMaySend')}</span>
+                        <span className="text-[11px] font-medium text-[#596579]">
+                          {t('exchange.policyFieldsCount', { count: requestList.length })}
+                        </span>
+                      </div>
+                      <FieldChips fields={requestList} tone="send" />
+                    </div>
+                    <div className="rounded-lg border border-[#E2E8F0]/80 bg-white p-3">
+                      <div className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold text-[#4A5568]">
+                        <span>{t('exchange.colMayReceive')}</span>
+                        <span className="text-[11px] font-medium text-[#596579]">
+                          {t('exchange.policyFieldsCount', { count: responseList.length })}
+                        </span>
+                      </div>
+                      <FieldChips fields={responseList} tone="receive" />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </Card>
     </div>
   );
 }
 
-// ───────────────────────── Console ─────────────────────────
-const ATTACKS = [
-  ['mother_address', "NSAF asks the civil registry for the mother's address"],
-  ['full_record', 'NSAF pretends to be the hospital and sends a birth to the registry'],
-  ['wrong_purpose', 'NSAF uses a purpose it was not granted'],
-  ['replay', 'A captured request is sent a second time'],
-  ['forged', 'A request is changed after it was signed'],
-] as const;
+const ATTACK_KEYS: [string, TranslationKey][] = [
+  ['mother_address', 'exchange.attackMotherAddress'],
+  ['full_record', 'exchange.attackFullRecord'],
+  ['wrong_purpose', 'exchange.attackWrongPurpose'],
+  ['replay', 'exchange.attackReplay'],
+  ['forged', 'exchange.attackForged'],
+];
 
-function Console({ session }: { session: StaffSession }) {
+function AuditTable({
+  rows,
+  onlyDenied,
+  brokenAt,
+}: {
+  rows: Entry[];
+  onlyDenied: boolean;
+  brokenAt?: number;
+}) {
+  const { t, formatTime } = useI18n();
+  if (!rows.length) {
+    return <Empty>{onlyDenied ? t('exchange.noDenied') : t('exchange.noMessages')}</Empty>;
+  }
+  return (
+    <div className="max-h-[36rem] overflow-auto">
+      <table className="w-full min-w-max">
+        <thead className="sticky top-0 border-b border-[#E2E8F0] bg-[#f8fafc]">
+          <tr>
+            {[
+              t('exchange.colSeq'),
+              t('exchange.colTime'),
+              t('exchange.colFlow'),
+              t('exchange.colPurpose'),
+              t('exchange.colResult'),
+              t('exchange.colReason'),
+              t('exchange.colHash'),
+            ].map((h) => (
+              <th key={h} className="th">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-[#E2E8F0]/70">
+          {rows.map((e) => (
+            <tr
+              key={e.seq}
+              className={cx(
+                'hover:bg-primary-50/30',
+                e.result === 'DENIED' && 'bg-red-50/60',
+                brokenAt === e.seq && 'outline-2 outline-red-600',
+              )}
+            >
+              <td className="td text-[#596579] tabular-nums">{e.seq}</td>
+              <td className="td whitespace-nowrap tabular-nums">{formatTime(e.ts)}</td>
+              <td className="td">
+                <span className="font-bold text-[#1d1d1f]">{e.client}</span>
+                <span className="mx-1.5 text-[#596579]">→</span>
+                <span className="font-mono text-xs text-[#4A5568]">{e.service}</span>
+              </td>
+              <td className="td text-xs text-[#4A5568]">{e.purpose}</td>
+              <td className="td">
+                <Pill tone={e.result === 'ALLOWED' ? 'green' : e.result === 'DENIED' ? 'red' : 'amber'}>
+                  {e.result} {e.status_code}
+                </Pill>
+              </td>
+              <td className="td max-w-sm text-xs whitespace-normal">
+                {e.reason}{' '}
+                {e.stripped_fields && (
+                  <span className="text-amber-800">
+                    {t('exchange.gatewayRemoved')} {e.stripped_fields}
+                  </span>
+                )}
+              </td>
+              <td className="td font-mono text-xs text-[#596579]" title={e.request_hash}>
+                {e.request_hash.slice(0, 12)}…
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Console({
+  session,
+  nav,
+  onNavChange,
+  confirmReset,
+  onCloseReset,
+  onMeta,
+}: {
+  session: StaffSession;
+  nav: ExchangeNav;
+  onNavChange: (n: ExchangeNav) => void;
+  confirmReset: boolean;
+  onCloseReset: () => void;
+  onMeta: (m: { total: number; rules?: number }) => void;
+}) {
+  const { t } = useI18n();
   const [onlyDenied, setOnlyDenied] = useState(false);
-  const [tab, setTab] = useState<'live' | 'policy'>('live');
   const all = usePoll<{ items: Entry[]; total: number; denied: number }>(() => api('/api/gateway/audit'), 1200);
   const denied = usePoll<{ items: Entry[] }>(() => api('/api/gateway/audit?result=DENIED'), 2000);
   const policy = usePoll<Policy>(() => api('/api/gateway/policy'), 0);
-  const [scenario, setScenario] = useState<string>(ATTACKS[0][0]);
+  const [scenario, setScenario] = useState<string>(ATTACK_KEYS[0][0]);
   const [attempt, setAttempt] = useState<{ status: number; message: string }>();
   const [integrity, setIntegrity] = useState<{ intact: boolean; count: number; broken_at?: number; problem?: string }>();
   const [notice, setNotice] = useState('');
   const { busy, error, run } = useAction();
   const flow = useFlow(all.data?.items);
-  const rows = (onlyDenied ? denied.data?.items : all.data?.items) ?? [];
+
+  const totalCount = all.data?.total ?? 0;
+  const deniedCount = all.data?.denied ?? 0;
+  const allowedCount = totalCount - deniedCount;
+  const rulesCount = policy.data?.rules.length;
+
+  useEffect(() => {
+    onMeta({ total: totalCount, rules: rulesCount });
+  }, [totalCount, rulesCount, onMeta]);
+
+  const scenarioOptions = useMemo(
+    () => ATTACK_KEYS.map(([key, labelKey]) => ({ value: key, label: t(labelKey) })),
+    [t],
+  );
 
   const post = <T,>(path: string, body: object = {}) => api<T>(`/api/gateway/${path}`, { csrf: session.csrf, body });
-
   const reload = () => Promise.all([all.refresh(), denied.refresh()]);
-  const verify = () => run('verify', async () => {
-    setIntegrity(await post('verify-integrity'));
-    await reload();
-  });
+
+  const verify = () =>
+    run('verify', async () => {
+      setIntegrity(await post('verify-integrity'));
+      await reload();
+    });
+
+  const handleReset = () =>
+    void run('reset', async () => {
+      const r = await post<{ ms: number }>('demo/reset');
+      onCloseReset();
+      setAttempt(undefined);
+      setIntegrity(undefined);
+      setNotice(t('exchange.resetSuccess', { sec: (r.ms / 1000).toFixed(1) }));
+      setTimeout(() => setNotice(''), 4000);
+      await reload();
+    });
+
+  const rows = (onlyDenied ? denied.data?.items : all.data?.items) ?? [];
 
   return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Tabs value={tab} onChange={setTab} options={[['live', 'Live exchange'], ['policy', 'Access policy']]} />
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="secondary"
-            icon="refresh"
-            busy={busy === 'reset'}
-            onClick={() => {
-              if (!window.confirm('Reset all mock data and clear the audit log?')) return;
-              void run('reset', async () => {
-                const r = await post<{ ms: number }>('demo/reset');
-                setAttempt(undefined);
-                setIntegrity(undefined);
-                setNotice(`Demo data reset in ${(r.ms / 1000).toFixed(1)} s`);
-                setTimeout(() => setNotice(''), 4000);
-              });
-            }}
-          >
-            Reset demo
-          </Button>
-        </div>
-      </div>
+    <div className="space-y-5">
+      <ConfirmDialog
+        open={confirmReset}
+        title={t('exchange.resetConfirmTitle')}
+        body={t('exchange.resetConfirmBody')}
+        confirmLabel={t('exchange.resetConfirmAction')}
+        busy={busy === 'reset'}
+        onConfirm={handleReset}
+        onCancel={onCloseReset}
+      />
+
       {notice && <Alert tone="green">{notice}</Alert>}
       {(error || all.error) && <Alert tone="red">{error || all.error}</Alert>}
 
-      {tab === 'policy' ? (
-        policy.data && <PolicyTable policy={policy.data} />
-      ) : (
+      {nav === 'policy' && policy.data && <PolicyTable policy={policy.data} />}
+
+      {nav === 'audit' && (
+        <Card
+          title={t('exchange.auditTitle')}
+          icon="file"
+          flush
+          action={
+            <SegmentedControl<'all' | 'denied'>
+              value={onlyDenied ? 'denied' : 'all'}
+              onChange={(v) => setOnlyDenied(v === 'denied')}
+              options={[
+                { value: 'all', label: t('exchange.showAll'), count: totalCount },
+                { value: 'denied', label: t('exchange.showDeniedOnly'), count: deniedCount },
+              ]}
+            />
+          }
+        >
+          <AuditTable rows={rows} onlyDenied={onlyDenied} brokenAt={integrity?.broken_at} />
+        </Card>
+      )}
+
+      {nav === 'monitor' && (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Stat label="Messages through the exchange" value={all.data?.total ?? 0} tone="blue" />
-            <Stat label="Allowed by policy" value={(all.data?.total ?? 0) - (all.data?.denied ?? 0)} tone="green" />
-            <Stat label="Denied at the exchange" value={all.data?.denied ?? 0} tone="red" />
-            <Stat label="Access rules (deny by default)" value={policy.data?.rules.length ?? '—'} tone="gray" />
+          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#E2E8F0] shadow-2xs sm:grid-cols-4">
+            {[
+              { label: t('exchange.statMessages'), value: totalCount, color: 'text-primary-600' },
+              { label: t('exchange.statAllowed'), value: allowedCount, color: 'text-emerald-700' },
+              { label: t('exchange.statDenied'), value: deniedCount, color: 'text-red-700' },
+              { label: t('exchange.statRules'), value: rulesCount ?? '—', color: 'text-[#1d1d1f]' },
+            ].map((k) => (
+              <div key={k.label} className="bg-white px-4 py-3.5 sm:px-5">
+                <p className={cx('text-2xl font-bold tabular-nums', k.color)}>{k.value}</p>
+                <p className="text-xs font-semibold text-[#596579]">{k.label}</p>
+              </div>
+            ))}
           </div>
-          <div className="grid items-start gap-4 xl:grid-cols-[3fr_2fr]">
-            <Card title="Live flow" icon="exchange" action={<span className="text-xs text-slate-500">Blue = allowed · Red = denied at the exchange</span>}>
-              <Flow {...flow} />
-            </Card>
-            <div className="space-y-4">
-              <Card title="Try an unauthorised request" icon="alert">
-                <select className="field !mt-0" value={scenario} onChange={(e) => setScenario(e.target.value)} aria-label="Attack scenario">
-                  {ATTACKS.map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-                <Button
-                  className="mt-3 w-full"
-                  variant="danger"
-                  icon="alert"
-                  busy={busy === 'attempt'}
-                  onClick={() => run('attempt', async () => {
-                    setAttempt(undefined);
-                    const r = await post<{ status: number; error?: string }>('demo/attempt', { scenario });
-                    setAttempt({ status: r.status, message: r.error ?? 'allowed' });
-                    await reload();
-                  })}
-                >
-                  Send it (signed with NSAF's real key)
-                </Button>
-                {attempt && (
-                  <div className={cx('rise mt-3 overflow-hidden rounded-md border', attempt.status >= 400 ? 'border-red-300' : 'border-amber-300')} role="alert">
-                    <p className={cx('flex items-center gap-2 px-3 py-2 font-bold text-white', attempt.status >= 400 ? 'bg-red-700' : 'bg-amber-600')}>
-                      <Icon name={attempt.status >= 400 ? 'x' : 'alert'} className="h-4 w-4" strokeWidth={3} />
-                      {attempt.status >= 400 ? `${attempt.status} — DENIED at the exchange` : `${attempt.status} allowed`}
-                    </p>
-                    <p className="bg-white px-3 py-2 text-sm">{attempt.message}</p>
-                  </div>
-                )}
-              </Card>
-              <Card title="Audit log integrity" icon="lock">
-                <p className="text-sm text-slate-500">Each entry stores the SHA-256 of the one before it, so editing history is detectable.</p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button icon="shield" busy={busy === 'verify'} onClick={verify}>
-                    Verify log integrity
-                  </Button>
-                  <Button
-                    variant="danger"
-                    busy={busy === 'tamper'}
-                    onClick={() => run('tamper', async () => {
-                      const r = await post<{ tampered_seq: number }>('demo/tamper');
-                      setIntegrity(undefined);
-                      setNotice(`Demo: an insider quietly edited entry #${r.tampered_seq} in the database. Now verify.`);
-                      setTimeout(() => setNotice(''), 8000);
-                      await reload();
-                    })}
-                  >
-                    Simulate tampering
-                  </Button>
+
+          <div className="grid min-w-0 grid-cols-1 items-start gap-5 xl:grid-cols-[1fr_360px]">
+            <Card
+              title={t('exchange.liveFlowTitle')}
+              icon="exchange"
+              action={<span className="text-xs font-medium text-[#596579]">{t('exchange.liveFlowLegend')}</span>}
+            >
+              <div className="overflow-x-auto pb-1">
+                <div className="min-w-[600px] sm:min-w-0">
+                  <Flow {...flow} />
                 </div>
-                {integrity && (
-                  <div className="mt-3">
-                    {integrity.intact ? (
-                      <Alert tone="green" title={`Chain intact — all ${integrity.count} entries check out`} />
-                    ) : (
-                      <Alert tone="red" title={`Chain broken at entry #${integrity.broken_at}`}>
-                        {integrity.problem}
-                      </Alert>
-                    )}
+              </div>
+            </Card>
+
+            <Card title={t('exchange.attackTitle')} icon="shield">
+              <div className="space-y-5">
+                <div>
+                  <span className="label">{t('exchange.attackLabel')}</span>
+                  <Select
+                    value={scenario}
+                    onChange={setScenario}
+                    options={scenarioOptions}
+                    ariaLabel={t('exchange.attackLabel')}
+                  />
+                  <Button
+                    className="mt-3 w-full"
+                    variant="danger"
+                    icon="alert"
+                    busy={busy === 'attempt'}
+                    onClick={() =>
+                      run('attempt', async () => {
+                        setAttempt(undefined);
+                        const r = await post<{ status: number; error?: string }>('demo/attempt', { scenario });
+                        setAttempt({ status: r.status, message: r.error ?? 'allowed' });
+                        await reload();
+                      })
+                    }
+                  >
+                    {t('exchange.attackBtn')}
+                  </Button>
+                  {attempt && (
+                    <div
+                      className={cx(
+                        'rise mt-3 overflow-hidden rounded-lg border',
+                        attempt.status >= 400 ? 'border-red-300' : 'border-amber-300',
+                      )}
+                      role="alert"
+                    >
+                      <p
+                        className={cx(
+                          'flex items-center gap-2 px-3 py-2 text-sm font-bold text-white',
+                          attempt.status >= 400 ? 'bg-red-700' : 'bg-amber-600',
+                        )}
+                      >
+                        <Icon name={attempt.status >= 400 ? 'x' : 'alert'} className="h-4 w-4" />
+                        {attempt.status >= 400
+                          ? t('exchange.attackDenied', { status: attempt.status })
+                          : t('exchange.attackAllowed', { status: attempt.status })}
+                      </p>
+                      <p className="bg-white px-3 py-2 text-xs text-[#333333]">{attempt.message}</p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="border-t border-[#E2E8F0] pt-5">
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-[#1d1d1f]">
+                    <Icon name="lock" className="h-4 w-4 text-primary-500" />
+                    {t('exchange.integrityTitle')}
+                  </h3>
+                  <p className="mt-1 text-xs text-[#596579]">{t('exchange.integrityDesc')}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button icon="shield" busy={busy === 'verify'} onClick={verify} className="text-sm">
+                      {t('exchange.verifyIntegrityBtn')}
+                    </Button>
+                    <Button
+                      variant="danger"
+                      className="text-sm"
+                      busy={busy === 'tamper'}
+                      onClick={() =>
+                        run('tamper', async () => {
+                          const r = await post<{ tampered_seq: number }>('demo/tamper');
+                          setIntegrity(undefined);
+                          setNotice(t('exchange.tamperNotice', { seq: r.tampered_seq }));
+                          setTimeout(() => setNotice(''), 8000);
+                          await reload();
+                        })
+                      }
+                    >
+                      {t('exchange.tamperBtn')}
+                    </Button>
                   </div>
-                )}
-              </Card>
-            </div>
+                  {integrity && (
+                    <div className="mt-3">
+                      {integrity.intact ? (
+                        <Alert tone="green" title={t('exchange.chainIntact', { count: integrity.count })} />
+                      ) : (
+                        <Alert tone="red" title={t('exchange.chainBroken', { seq: integrity.broken_at ?? 0 })}>
+                          {integrity.problem}
+                        </Alert>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </Card>
           </div>
 
           <Card
-            title="Audit log — metadata only, never payloads"
+            title={t('exchange.recentActivity')}
             icon="file"
             flush
             action={
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" className="h-4 w-4 accent-[var(--color-accent)]" checked={onlyDenied} onChange={(e) => setOnlyDenied(e.target.checked)} /> Show denied only
-              </label>
+              <Button variant="ghost" icon="arrow" className="text-xs" onClick={() => onNavChange('audit')}>
+                {t('exchange.viewAll')}
+              </Button>
             }
           >
-            {!rows.length ? (
-              <Empty>{onlyDenied ? 'No denied requests.' : 'No messages yet. Record a birth in the hospital portal.'}</Empty>
-            ) : (
-              <div className="max-h-[28rem] overflow-auto">
-                <table className="w-full min-w-max">
-                  <thead className="sticky top-0 border-b border-slate-200 bg-slate-50">
-                    <tr>
-                      {['#', 'Time', 'Client', 'Service', 'Purpose', 'Result', 'Reason', 'Payload hash'].map((h) => (
-                        <th key={h} className="th">
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {rows.map((e) => (
-                      <tr key={e.seq} className={cx(e.result === 'DENIED' && 'bg-red-50', integrity?.broken_at === e.seq && 'outline-2 outline-red-600')}>
-                        <td className="td text-slate-400">{e.seq}</td>
-                        <td className="td whitespace-nowrap">{time(e.ts)}</td>
-                        <td className="td font-semibold">{e.client}</td>
-                        <td className="td font-mono text-xs">{e.service}</td>
-                        <td className="td text-xs">{e.purpose}</td>
-                        <td className="td">
-                          <Pill tone={e.result === 'ALLOWED' ? 'green' : e.result === 'DENIED' ? 'red' : 'amber'}>
-                            {e.result} {e.status_code}
-                          </Pill>
-                        </td>
-                        <td className="td max-w-sm text-xs whitespace-normal">
-                          {e.reason}
-                          {e.stripped_fields && <span className="text-amber-700">gateway removed: {e.stripped_fields}</span>}
-                        </td>
-                        <td className="td font-mono text-xs text-slate-400" title={e.request_hash}>
-                          {e.request_hash.slice(0, 12)}…
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+            <AuditTable rows={(all.data?.items ?? []).slice(0, 8)} onlyDenied={false} brokenAt={integrity?.broken_at} />
           </Card>
         </>
       )}
-    </>
+    </div>
   );
 }
 
 export default function Exchange() {
+  const { t } = useI18n();
+  const [nav, setNav] = useState<ExchangeNav>('monitor');
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [meta, setMeta] = useState<{ total?: number; rules?: number }>({});
+
+  useEffect(() => {
+    document.title = `${t('exchange.title')} — ${t('exchange.agency')}`;
+  }, [t]);
+
   return (
-    <StaffPortal
-      wide
+    <AgencyShell
       base="/api/gateway"
-      icon="exchange"
-      agency="Data exchange operator"
-      title="Exchange console"
-      subtitle="Who talked to whom, when and why — never what. Every message is signed, checked against the access policy and logged."
-      facts={['You see message metadata only, never personal data', 'The log is hash-chained, so edits are detectable']}
-      accounts={[{ username: 'admin.exchange', label: 'Exchange operator' }]}
+      agencyKey="exchange"
+      systemName={t('exchange.agency')}
+      systemSub={t('exchange.title')}
+      accounts={[{ username: 'admin.exchange', label: t('exchange.acc1') }]}
+      navItems={[
+        { id: 'monitor', label: t('exchange.navMonitor'), icon: 'exchange' },
+        { id: 'audit', label: t('exchange.navAudit'), icon: 'file', count: meta.total },
+        { id: 'policy', label: t('exchange.navPolicy'), icon: 'shield', count: meta.rules },
+      ]}
+      activeNav={nav}
+      onNavChange={(id) => setNav(id as ExchangeNav)}
+      toolbarAction={
+        <Button
+          variant="secondary"
+          icon="refresh"
+          aria-label={t('exchange.resetBtn')}
+          title={t('exchange.resetBtn')}
+          className="!min-h-[36px] !px-2.5 !py-1.5 text-xs whitespace-nowrap"
+          onClick={() => setConfirmReset(true)}
+        >
+          <span className="hidden sm:inline">{t('exchange.resetBtn')}</span>
+        </Button>
+      }
     >
-      {(session) => <Console session={session} />}
-    </StaffPortal>
+      {(session) => (
+        <Console
+          session={session}
+          nav={nav}
+          onNavChange={setNav}
+          confirmReset={confirmReset}
+          onCloseReset={() => setConfirmReset(false)}
+          onMeta={setMeta}
+        />
+      )}
+    </AgencyShell>
   );
 }

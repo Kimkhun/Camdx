@@ -1,11 +1,42 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { api, dateTime } from '../lib/api.ts';
-import { Alert, Button, Card, Empty, Icon, Pill, Prefilled, StaffPortal, Table, Tabs, cx, useAction, useDemo, usePoll } from '../lib/ui.tsx';
+import { api } from '../lib/api.ts';
+import { useI18n } from '../lib/i18n/index.tsx';
+import type { TranslationKey } from '../lib/i18n/index.tsx';
+import {
+  AgencyShell,
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  DatePicker,
+  DateTimePicker,
+  Empty,
+  Icon,
+  Pill,
+  Prefilled,
+  Select,
+  Table,
+  cx,
+  useAction,
+  useDemo,
+  usePoll,
+} from '../lib/ui.tsx';
 import type { StaffSession } from '../lib/ui.tsx';
 
-const AGENCY: Record<string, string> = { registry: 'Civil registry', nsaf: 'NSAF', immunization: 'Health' };
-const PURPOSE: Record<string, string> = { registry: 'to register the birth', nsaf: 'to check Family Package eligibility', immunization: 'to plan vaccinations' };
+type HospitalTab = 'birth' | 'sent' | 'death';
+
+const AGENCY_KEYS: Record<string, TranslationKey> = {
+  registry: 'agency.registry',
+  nsaf: 'agency.nsaf',
+  immunization: 'agency.immunization',
+};
+
+const PURPOSE_KEYS: Record<string, TranslationKey> = {
+  registry: 'hospital.purposeRegistry',
+  nsaf: 'hospital.purposeNsaf',
+  immunization: 'hospital.purposeImmunization',
+};
 
 const DEMO_MOTHERS = [
   { label: 'Chan Sreymom', sex: 'M', id: '000100004521', father: 'Sok Vibol', baby: 'Sok Dara', weight: '3250', commune: 0, village: 0 },
@@ -18,15 +49,21 @@ type Village = { code: string; label: string; commune_code: string };
 type Delivery = { agency: string; status: string; error: string | null };
 
 function Deliveries({ items }: { items: Delivery[] }) {
+  const { t } = useI18n();
   return (
     <div className="flex flex-wrap gap-1.5">
-      {items.map((d) => (
-        <span key={d.agency} title={d.error ?? ''}>
-          <Pill tone={d.status === 'delivered' ? 'green' : d.status === 'failed' ? 'red' : 'gray'}>
-            {AGENCY[d.agency]} {d.status === 'delivered' ? 'received' : d.status}
-          </Pill>
-        </span>
-      ))}
+      {items.map((d) => {
+        const agency = AGENCY_KEYS[d.agency] ? t(AGENCY_KEYS[d.agency]) : d.agency;
+        return (
+          <span key={d.agency} title={d.error ?? ''}>
+            <Pill tone={d.status === 'delivered' ? 'green' : d.status === 'failed' ? 'red' : 'gray'}>
+              {d.status === 'delivered'
+                ? t('hospital.statusReceived', { agency })
+                : t('hospital.statusOther', { agency, status: d.status })}
+            </Pill>
+          </span>
+        );
+      })}
     </div>
   );
 }
@@ -36,40 +73,28 @@ const localNow = () => {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 };
 
-const emptyForm = () => ({ mother_national_id: '', mother_name: '', baby_sex: 'F', born_at: localNow(), weight_grams: '3100', baby_name: '', father_name: '', village_code: '', consent_given: false });
+const emptyForm = () => ({
+  mother_national_id: '',
+  mother_name: '',
+  baby_sex: 'F',
+  born_at: localNow(),
+  weight_grams: '3100',
+  baby_name: '',
+  father_name: '',
+  village_code: '',
+  consent_given: false,
+});
 type Form = ReturnType<typeof emptyForm>;
 
-/** A searchable village list: a hospital's catchment can hold over a thousand villages. */
-function VillagePicker({ villages, value, onChange }: { villages: Village[]; value: string; onChange: (code: string) => void }) {
-  const [query, setQuery] = useState('');
-  const term = query.trim().toLowerCase();
-  const matches = term ? villages.filter((v) => v.label.toLowerCase().includes(term) || v.code.startsWith(term)) : villages;
-  const shown = matches.slice(0, 300);
-  const selected = villages.find((v) => v.code === value);
-  if (selected && !shown.includes(selected)) shown.unshift(selected);
+function SectionBlock({ n, title, aside, children }: { n: number; title: string; aside?: ReactNode; children: ReactNode }) {
   return (
-    <div className="mt-1.5 space-y-1.5">
-      <input type="search" className="field !mt-0" placeholder="Search by village, commune, district or code…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search villages" />
-      <select className="field !mt-0" required value={value} onChange={(e) => onChange(e.target.value)} aria-label="Village">
-        <option value="">{matches.length ? `Choose a village (${matches.length.toLocaleString()} match${matches.length === 1 ? '' : 'es'})…` : 'No village matches that search'}</option>
-        {shown.map((v) => (
-          <option key={v.code} value={v.code}>
-            {v.label} · {v.code}
-          </option>
-        ))}
-      </select>
-      {matches.length > 300 && <p className="text-xs text-slate-400">Showing the first 300 — type to narrow the list.</p>}
-    </div>
-  );
-}
-
-function Step({ n, title, children, aside }: { n: number; title: string; children: ReactNode; aside?: ReactNode }) {
-  return (
-    <fieldset className="border-t border-slate-200 pt-5 first:border-t-0 first:pt-0">
+    <fieldset className="min-w-0 border-t border-[#E2E8F0] pt-6 first:border-t-0 first:pt-0">
       <legend className="sr-only">{title}</legend>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2.5 text-sm font-semibold">
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-navy text-xs font-bold text-white">{n}</span>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2.5 text-sm font-bold text-[#1d1d1f]">
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary-500 text-xs font-bold text-white">
+            {n}
+          </span>
           {title}
         </h3>
         {aside}
@@ -79,7 +104,17 @@ function Step({ n, title, children, aside }: { n: number; title: string; childre
   );
 }
 
+function newId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
 function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => void }) {
+  const { t } = useI18n();
   const demo = useDemo();
   const [form, setForm] = useState(emptyForm);
   const [submission, setSubmission] = useState(newId);
@@ -87,7 +122,6 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
   const [result, setResult] = useState<any>();
   const [villages, setVillages] = useState<Village[]>([]);
   const [demoCommunes, setDemoCommunes] = useState<string[]>([]);
-  const [source, setSource] = useState('');
   const [current, setCurrent] = useState<string>();
   const next = useRef(0);
   const { busy, error, run } = useAction();
@@ -97,9 +131,13 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
       const data = await api('/api/hospital/villages');
       setVillages(data.villages);
       setDemoCommunes(data.demo_communes);
-      setSource(data.source);
     });
   }, [run]);
+
+  const villageOptions = useMemo(
+    () => villages.map((v) => ({ value: v.code, label: v.label, sublabel: v.code })),
+    [villages],
+  );
 
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
 
@@ -119,13 +157,20 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
       setIdentity(undefined);
       setCurrent(m.id);
       next.current = (DEMO_MOTHERS.indexOf(m) + 1) % DEMO_MOTHERS.length;
-      setForm({ ...emptyForm(), mother_national_id: m.id, father_name: m.father, baby_name: m.baby, baby_sex: m.sex, weight_grams: m.weight, village_code: inCommune[m.village % inCommune.length]?.code ?? '' });
-      void verifyId(m.id); // the nurse would press Verify ID; the demo does it for them
+      setForm({
+        ...emptyForm(),
+        mother_national_id: m.id,
+        father_name: m.father,
+        baby_name: m.baby,
+        baby_sex: m.sex,
+        weight_grams: m.weight,
+        village_code: inCommune[m.village % inCommune.length]?.code ?? '',
+      });
+      void verifyId(m.id);
     },
     [villages, demoCommunes, verifyId],
   );
 
-  // Demo mode: open the form already filled in with the first demo mother.
   const started = useRef(false);
   useEffect(() => {
     if (!demo.demo || !villages.length || started.current) return;
@@ -169,19 +214,88 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
   const prefilled = !!current;
 
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[3fr_2fr]">
+    <div className="w-full space-y-5">
+      {result && (
+        <Card
+          title={
+            <span className="flex items-center gap-2">
+              {t('hospital.recordedAs')}
+              <span className="rounded bg-primary-50 px-2 py-0.5 font-mono text-sm text-primary-700">{result.baby_ref}</span>
+            </span>
+          }
+          icon="check"
+          action={
+            <Button variant="ghost" className="text-xs" onClick={() => setResult(undefined)}>
+              {t('hospital.dismissReceipts')}
+            </Button>
+          }
+        >
+          <div className="space-y-3">
+            {!result.mother_id_verified && <Alert tone="amber">{t('hospital.manualCheckWarn')}</Alert>}
+            <div className="grid gap-3 md:grid-cols-3">
+              {result.deliveries.map((d: Delivery) => (
+                <div
+                  key={d.agency}
+                  className={cx(
+                    'rounded-lg border p-3.5',
+                    d.status === 'delivered' ? 'border-emerald-200 bg-emerald-50/40' : 'border-red-200 bg-red-50/40',
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 text-sm font-bold text-[#1d1d1f]">
+                      <span
+                        className={cx(
+                          'flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white',
+                          d.status === 'delivered' ? 'bg-emerald-600' : 'bg-red-600',
+                        )}
+                      >
+                        <Icon name={d.status === 'delivered' ? 'check' : 'x'} className="h-3 w-3" />
+                      </span>
+                      {AGENCY_KEYS[d.agency] ? t(AGENCY_KEYS[d.agency]) : d.agency}
+                    </span>
+                    <span className="text-xs font-semibold text-[#596579]">
+                      {d.status === 'delivered' ? t('hospital.received') : t('hospital.notDelivered')}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-[#596579]">{PURPOSE_KEYS[d.agency] ? t(PURPOSE_KEYS[d.agency]) : ''}</p>
+                  {d.error && <p className="mt-1 text-xs text-red-700">{d.error}</p>}
+                  {result.fields_sent && (
+                    <details className="mt-2 text-xs text-[#4A5568]">
+                      <summary className="cursor-pointer font-semibold text-primary-600 hover:underline">
+                        {t('hospital.fieldsSent', { count: result.fields_sent[d.agency].length })}
+                      </summary>
+                      <p className="mt-1 font-mono leading-5 text-[#596579]">{result.fields_sent[d.agency].join(', ')}</p>
+                    </details>
+                  )}
+                </div>
+              ))}
+            </div>
+            {result.deliveries.some((d: Delivery) => d.status !== 'delivered') && (
+              <Button variant="secondary" icon="refresh" busy={busy === 'retry'} onClick={retry}>
+                {t('hospital.retryFailed')}
+              </Button>
+            )}
+          </div>
+        </Card>
+      )}
+
       <Card
-        title="Birth notification"
+        title={t('hospital.formTitle')}
         icon="baby"
         action={
-          <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-            <span className="mr-1">Demo mother</span>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#596579]">
+            <span className="mr-1 font-semibold">{t('hospital.demoMother')}</span>
             {DEMO_MOTHERS.map((m) => (
               <button
                 key={m.id}
                 type="button"
                 onClick={() => fill(m)}
-                className={cx('rounded-full border px-2.5 py-1 font-medium transition', current === m.id ? 'border-accent bg-accent text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-accent hover:text-accent')}
+                className={cx(
+                  'min-h-[32px] cursor-pointer rounded-full border px-3 py-1 font-semibold transition',
+                  current === m.id
+                    ? 'border-primary-500 bg-primary-500 text-white'
+                    : 'border-[#E2E8F0] bg-[#f8fafc] text-[#4A5568] hover:border-primary-500 hover:text-primary-500',
+                )}
               >
                 {m.label}
               </button>
@@ -189,212 +303,267 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
           </div>
         }
       >
-        <form onSubmit={submit} className="space-y-5">
-          <Step n={1} title="Mother" aside={prefilled && <Prefilled />}>
-            <label className="label" htmlFor="nid">
-              National ID number
-            </label>
-            <div className="flex gap-2">
-              <input
-                id="nid"
-                className="field font-mono tracking-wider"
-                inputMode="numeric"
-                autoComplete="off"
-                pattern="\d{9,12}"
-                title="9 to 12 digits"
-                required
-                value={form.mother_national_id}
-                onChange={(e) => {
-                  set({ mother_national_id: e.target.value.replace(/\D/g, '').slice(0, 12), mother_name: identity?.valid ? '' : form.mother_name });
-                  setIdentity(undefined);
-                  setCurrent(undefined);
-                }}
-              />
-              <Button variant="secondary" className="mt-1.5 shrink-0" icon="shield" busy={busy === 'verify'} disabled={form.mother_national_id.length < 9} onClick={() => void verifyId(form.mother_national_id)}>
-                Verify ID
-              </Button>
-            </div>
-            {identity && (
-              <div className="mt-2">
-                {identity.valid ? (
-                  <Alert tone="green">
-                    <strong>{identity.full_name}</strong>, born {identity.date_of_birth} — confirmed by the national ID service
-                  </Alert>
-                ) : (
-                  <Alert tone="amber">ID not verified. Type the mother's name; the commune registrar will check the identity by hand.</Alert>
+        <form onSubmit={submit} className="min-w-0 space-y-6">
+          <SectionBlock n={1} title={t('hospital.stepMother')} aside={prefilled && <Prefilled />}>
+            <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="min-w-0 sm:col-span-2">
+                <label className="label" htmlFor="nid">
+                  {t('hospital.nationalId')}
+                </label>
+                <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+                  <input
+                    id="nid"
+                    className="field !mt-0 min-w-0 flex-1 font-mono tracking-wider"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    pattern="\d{9,12}"
+                    title={t('hospital.nationalIdHint')}
+                    required
+                    value={form.mother_national_id}
+                    onChange={(e) => {
+                      set({
+                        mother_national_id: e.target.value.replace(/\D/g, '').slice(0, 12),
+                        mother_name: identity?.valid ? '' : form.mother_name,
+                      });
+                      setIdentity(undefined);
+                      setCurrent(undefined);
+                    }}
+                  />
+                  <Button
+                    variant="secondary"
+                    className="shrink-0"
+                    icon="shield"
+                    busy={busy === 'verify'}
+                    disabled={form.mother_national_id.length < 9}
+                    onClick={() => void verifyId(form.mother_national_id)}
+                  >
+                    {t('hospital.verifyId')}
+                  </Button>
+                </div>
+                {identity && (
+                  <div className="mt-2.5">
+                    {identity.valid ? (
+                      <Alert tone="green">
+                        {t('hospital.idVerified', { name: identity.full_name ?? '', dob: identity.date_of_birth ?? '' })}
+                      </Alert>
+                    ) : (
+                      <Alert tone="amber">{t('hospital.idNotVerified')}</Alert>
+                    )}
+                  </div>
                 )}
               </div>
-            )}
-            <div className="mt-3 grid gap-4 sm:grid-cols-2">
-              <label className="label">
-                Mother's full name
-                <input className="field" required minLength={2} value={form.mother_name} readOnly={identity?.valid} placeholder={busy === 'verify' ? 'Checking…' : 'Filled in after Verify ID'} onChange={(e) => set({ mother_name: e.target.value })} />
+
+              <label className="label min-w-0">
+                {t('hospital.motherName')}
+                <input
+                  className="field"
+                  required
+                  minLength={2}
+                  value={form.mother_name}
+                  readOnly={identity?.valid}
+                  placeholder={busy === 'verify' ? t('hospital.motherNameChecking') : t('hospital.motherNamePlaceholder')}
+                  onChange={(e) => set({ mother_name: e.target.value })}
+                />
               </label>
-              <label className="label">
-                Father's full name <span className="hint">(optional)</span>
+
+              <label className="label min-w-0">
+                {t('hospital.fatherName')} <span className="hint">{t('hospital.optional')}</span>
                 <input className="field" value={form.father_name} onChange={(e) => set({ father_name: e.target.value })} />
               </label>
-              <div className="sm:col-span-2">
-                <span className="label">
-                  Home village{' '}
-                  {source === 'demo' ? (
-                    <span className="font-normal text-amber-700">(fake DEMO codes — run npm run dataef for the official list)</span>
-                  ) : (
-                    source && <span className="ml-1 rounded-sm bg-emerald-50 px-1.5 py-px text-[10px] font-semibold tracking-wide text-emerald-800 uppercase ring-1 ring-emerald-200">Official DataEF codes 2025</span>
-                  )}
-                </span>
-                <VillagePicker villages={villages} value={form.village_code} onChange={(code) => set({ village_code: code })} />
+
+              <div className="min-w-0 sm:col-span-2">
+                <span className="label">{t('hospital.homeVillage')}</span>
+                <Select
+                  value={form.village_code}
+                  onChange={(code) => set({ village_code: code })}
+                  options={villageOptions}
+                  searchable
+                  required
+                  placeholder={t('hospital.chooseVillage')}
+                  searchPlaceholder={t('hospital.searchVillage')}
+                  ariaLabel={t('hospital.homeVillage')}
+                />
               </div>
             </div>
-          </Step>
+          </SectionBlock>
 
-          <Step n={2} title="Baby" aside={prefilled && <Prefilled />}>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="label">
-                Baby's name <span className="hint">(optional — parents can add it later)</span>
+          <SectionBlock n={2} title={t('hospital.stepBaby')} aside={prefilled && <Prefilled />}>
+            <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+              <label className="label min-w-0">
+                {t('hospital.babyName')} <span className="hint">{t('hospital.babyNameHint')}</span>
                 <input className="field" value={form.baby_name} onChange={(e) => set({ baby_name: e.target.value })} />
               </label>
-              <div>
-                <span className="label">Sex</span>
+              <div className="min-w-0">
+                <span className="label">{t('hospital.sex')}</span>
                 <div className="mt-1.5 grid grid-cols-2 gap-2">
-                  {[['F', 'Female'], ['M', 'Male']].map(([v, l]) => (
-                    <label key={v} className={cx('flex cursor-pointer items-center justify-center rounded-md border py-2 text-sm font-semibold transition', form.baby_sex === v ? 'border-accent bg-accent-soft text-accent-dark ring-1 ring-accent' : 'border-slate-300 text-slate-600 hover:border-slate-400')}>
+                  {[
+                    ['F', t('sex.F')],
+                    ['M', t('sex.M')],
+                  ].map(([v, l]) => (
+                    <label
+                      key={v}
+                      className={cx(
+                        'flex min-h-[44px] cursor-pointer items-center justify-center rounded-md border py-2 text-sm font-semibold transition md:min-h-[40px]',
+                        form.baby_sex === v
+                          ? 'border-primary-500 bg-primary-50 text-primary-700 ring-1 ring-primary-500'
+                          : 'border-[#E2E8F0] text-[#4A5568] hover:border-primary-300',
+                      )}
+                    >
                       <input type="radio" name="sex" className="sr-only" checked={form.baby_sex === v} onChange={() => set({ baby_sex: v })} />
                       {l}
                     </label>
                   ))}
                 </div>
               </div>
-              <label className="label">
-                Date and time of birth
-                <input className="field" type="datetime-local" required value={form.born_at} onChange={(e) => set({ born_at: e.target.value })} />
-              </label>
-              <label className="label">
-                Weight
+              <div className="min-w-0">
+                <span className="label">{t('hospital.bornAt')}</span>
+                <DateTimePicker
+                  required
+                  value={form.born_at}
+                  onChange={(v) => set({ born_at: v })}
+                  ariaLabel={t('hospital.bornAt')}
+                />
+              </div>
+              <label className="label min-w-0">
+                {t('hospital.weight')}
                 <div className="relative">
-                  <input className="field pr-14" type="number" min={300} max={7000} required value={form.weight_grams} onChange={(e) => set({ weight_grams: e.target.value })} />
-                  <span className="pointer-events-none absolute top-1/2 right-3 mt-0.5 -translate-y-1/2 text-xs text-slate-400">grams</span>
+                  <input
+                    className="field pr-16"
+                    type="number"
+                    min={300}
+                    max={7000}
+                    required
+                    value={form.weight_grams}
+                    onChange={(e) => set({ weight_grams: e.target.value })}
+                  />
+                  <span className="pointer-events-none absolute top-1/2 right-3 mt-0.5 -translate-y-1/2 text-xs font-medium text-[#596579]">
+                    {t('hospital.grams')}
+                  </span>
                 </div>
               </label>
             </div>
-          </Step>
+          </SectionBlock>
 
-          <Step n={3} title="Consent and send">
-            <label className={cx('flex cursor-pointer items-start gap-3 rounded-md border p-3.5 text-sm transition', form.consent_given ? 'border-emerald-300 bg-emerald-50' : 'border-amber-300 bg-amber-50')}>
-              <input type="checkbox" required className="mt-0.5 h-4 w-4 accent-[var(--color-accent)]" checked={form.consent_given} onChange={(e) => set({ consent_given: e.target.checked })} />
+          <SectionBlock n={3} title={t('hospital.stepConsent')}>
+            <Checkbox
+              required
+              checked={form.consent_given}
+              onChange={(checked) => set({ consent_given: checked })}
+              className={cx(
+                'rounded-lg border p-4 transition',
+                form.consent_given ? 'border-emerald-300 bg-emerald-50/70' : 'border-amber-300 bg-amber-50/70',
+              )}
+            >
               <span>
-                <strong>I informed the mother</strong> that this birth will be shared with the commune, NSAF and Health for registration, benefits and vaccination.
-                <span className="mt-1 block text-xs text-slate-500">Never ticked in advance — the nurse confirms it for every birth.</span>
+                <strong>{t('hospital.consentTitle')}</strong> {t('hospital.consentBody')}
               </span>
-            </label>
-            {error && busy !== 'verify' && <div className="mt-3"><Alert tone="red">{error}</Alert></div>}
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <Button type="submit" busy={busy === 'send'} icon="arrow" className="px-5 py-2.5">
-                Record birth and send
+            </Checkbox>
+
+            {error && busy !== 'verify' && (
+              <div className="mt-3">
+                <Alert tone="red">{error}</Alert>
+              </div>
+            )}
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+              <Button type="submit" busy={busy === 'send'} icon="arrow" className="px-6">
+                {t('hospital.submitBirth')}
               </Button>
-              <span className="text-xs text-slate-500">Sent through the exchange to three agencies, each with its own field list.</span>
+              <span className="text-xs text-[#596579]">
+                {Object.keys(AGENCY_KEYS).map((k) => t(AGENCY_KEYS[k])).join(' · ')}
+              </span>
             </div>
-          </Step>
+          </SectionBlock>
         </form>
       </Card>
-
-      <div className="space-y-5 lg:sticky lg:top-4">
-        <Card title="Delivery receipts" icon="exchange">
-          {!result ? (
-            <div className="space-y-3 text-sm">
-              <p className="text-slate-500">After you send, each agency's receipt appears here. One entry, three separate messages:</p>
-              <ul className="divide-y divide-slate-100 rounded-md border border-slate-200">
-                {Object.keys(AGENCY).map((a) => (
-                  <li key={a} className="flex items-center justify-between gap-2 px-3 py-2.5">
-                    <span className="font-semibold">{AGENCY[a]}</span>
-                    <span className="text-xs text-slate-500">{PURPOSE[a]}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : (
-            <div className="rise space-y-3">
-              <div className="rounded-md bg-slate-50 px-3 py-2.5 text-sm ring-1 ring-slate-200">
-                Birth recorded as <strong className="font-mono">{result.baby_ref}</strong>
-              </div>
-              {!result.mother_id_verified && <Alert tone="amber">ID not verified — the record goes to the registrar marked for a manual check.</Alert>}
-              <ul className="space-y-2">
-                {result.deliveries.map((d: Delivery) => (
-                  <li key={d.agency} className={cx('rounded-md border p-3', d.status === 'delivered' ? 'border-emerald-200 bg-emerald-50/50' : 'border-red-200 bg-red-50/50')}>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-2 text-sm font-semibold">
-                        <span className={cx('flex h-6 w-6 items-center justify-center rounded-full text-white', d.status === 'delivered' ? 'bg-emerald-600' : 'bg-red-600')}>
-                          <Icon name={d.status === 'delivered' ? 'check' : 'x'} className="h-3.5 w-3.5" strokeWidth={3} />
-                        </span>
-                        {AGENCY[d.agency]}
-                      </span>
-                      <span className="text-xs text-slate-500">{d.status === 'delivered' ? 'Received' : 'Not delivered'}</span>
-                    </div>
-                    {d.error && <p className="mt-1 text-xs text-red-700">{d.error}</p>}
-                    {result.fields_sent && (
-                      <details className="mt-1.5 text-xs text-slate-500">
-                        <summary className="cursor-pointer font-medium">Only {result.fields_sent[d.agency].length} fields sent</summary>
-                        <p className="mt-1 font-mono leading-5">{result.fields_sent[d.agency].join(', ')}</p>
-                      </details>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              {result.deliveries.some((d: Delivery) => d.status !== 'delivered') && (
-                <Button variant="secondary" icon="refresh" busy={busy === 'retry'} onClick={retry}>
-                  Retry failed deliveries
-                </Button>
-              )}
-            </div>
-          )}
-        </Card>
-      </div>
     </div>
   );
 }
 
-// randomUUID only exists on HTTPS or localhost.
-function newId() {
-  if (crypto.randomUUID) return crypto.randomUUID();
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-}
-
-function Births({ session, version }: { session: StaffSession; version: number }) {
-  const { data, error, refresh } = usePoll<any>(() => api('/api/hospital/births'), 2000, [version]);
+function Births({ session, data, error, refresh }: { session: StaffSession; data: any; error: string; refresh: () => Promise<void> }) {
+  const { t, formatDateTime } = useI18n();
   const { busy, run } = useAction();
+  const [query, setQuery] = useState('');
+
+  const term = query.trim().toLowerCase();
+  const items: any[] = data?.items ?? [];
+  const filtered = term
+    ? items.filter(
+        (b) =>
+          (b.baby_name ?? '').toLowerCase().includes(term) ||
+          b.mother_name.toLowerCase().includes(term) ||
+          b.baby_ref.toLowerCase().includes(term),
+      )
+    : items;
+
   return (
-    <Card title={`Births sent today${data ? ` · ${data.items.length}` : ''}`} icon="file" flush>
-      {error && <div className="p-4"><Alert tone="red">{error}</Alert></div>}
-      {!data?.items.length ? (
-        <Empty>No births sent yet today.</Empty>
+    <Card
+      title={`${t('hospital.sentToday')}${data ? ` · ${items.length}` : ''}`}
+      icon="file"
+      flush
+      action={
+        <div className="relative w-full sm:w-72">
+          <Icon name="search" className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#596579]" />
+          <input
+            type="search"
+            className="field !mt-0 pl-9"
+            placeholder={t('hospital.searchSent')}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label={t('hospital.searchSent')}
+          />
+        </div>
+      }
+    >
+      {error && (
+        <div className="p-4">
+          <Alert tone="red">{error}</Alert>
+        </div>
+      )}
+      {!filtered.length ? (
+        <Empty>{t('hospital.noBirthsYet')}</Empty>
       ) : (
-        <Table head={['Baby', 'Born', 'Mother', 'Mother ID', 'Delivery']}>
-          {data.items.map((b: any) => (
-            <tr key={b.id} className="hover:bg-slate-50/60">
+        <Table
+          head={[
+            t('hospital.colBaby'),
+            t('hospital.colBorn'),
+            t('hospital.colMother'),
+            t('hospital.colMotherId'),
+            t('hospital.colDelivery'),
+          ]}
+        >
+          {filtered.map((b: any) => (
+            <tr key={b.id} className="hover:bg-primary-50/35">
               <td className="td">
-                <div className="font-semibold">{b.baby_name ?? <span className="font-normal text-slate-400">No name yet</span>}</div>
-                <div className="font-mono text-xs text-slate-500">
-                  {b.baby_ref} · {b.baby_sex === 'F' ? 'Female' : 'Male'}
+                <div className="font-semibold text-[#1d1d1f]">
+                  {b.baby_name ?? <span className="font-normal text-[#596579]">{t('hospital.noNameYet')}</span>}
+                </div>
+                <div className="font-mono text-xs text-[#596579]">
+                  {b.baby_ref} · {b.baby_sex === 'F' ? t('sex.F') : t('sex.M')}
                 </div>
               </td>
-              <td className="td whitespace-nowrap">{dateTime(b.born_at)}</td>
+              <td className="td whitespace-nowrap">{formatDateTime(b.born_at)}</td>
               <td className="td">{b.mother_name}</td>
               <td className="td">
                 <div className="font-mono">{b.mother_id_masked}</div>
-                {!b.mother_id_verified && <Pill tone="amber">ID not verified</Pill>}
+                {!b.mother_id_verified && <Pill tone="amber">{t('hospital.idUnverifiedPill')}</Pill>}
               </td>
               <td className="td">
-                <Deliveries items={b.deliveries} />
+                {b.deliveries && <Deliveries items={b.deliveries} />}
                 {b.deliveries.some((d: Delivery) => d.status !== 'delivered') && (
-                  <Button variant="ghost" icon="refresh" className="mt-1 -ml-2" busy={busy === b.id} onClick={() => run(b.id, async () => {
-                    await api(`/api/hospital/births/${b.id}/retry`, { csrf: session.csrf, method: 'POST' });
-                    await refresh();
-                  })}>
-                    Retry
+                  <Button
+                    variant="ghost"
+                    icon="refresh"
+                    className="mt-1 -ml-2"
+                    busy={busy === b.id}
+                    onClick={() =>
+                      run(b.id, async () => {
+                        await api(`/api/hospital/births/${b.id}/retry`, { csrf: session.csrf, method: 'POST' });
+                        await refresh();
+                      })
+                    }
+                  >
+                    {t('hospital.retry')}
                   </Button>
                 )}
               </td>
@@ -407,16 +576,18 @@ function Births({ session, version }: { session: StaffSession; version: number }
 }
 
 const cambodiaToday = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
-const DEMO_DEATH = { deceased_national_id: '000100001010', deceased_name: 'Kong Sreypov', cause: 'Heart failure (mock)' };
+const DEMO_DEATH = { deceased_national_id: '000100001010', deceased_name: 'Kong Sreypov', cause: 'Heart failure' };
 const emptyDeath = () => ({ deceased_national_id: '', deceased_name: '', died_on: cambodiaToday(), village_code: '', cause: '' });
 
 function Death({ session }: { session: StaffSession }) {
+  const { t } = useI18n();
   const demo = useDemo();
   const [form, setForm] = useState(emptyDeath);
   const [done, setDone] = useState<boolean>();
   const [villages, setVillages] = useState<Village[]>([]);
   const [demoCommune, setDemoCommune] = useState('');
   const { busy, error, run } = useAction();
+
   useEffect(() => {
     void run('villages', async () => {
       const data = await api('/api/hospital/villages');
@@ -424,13 +595,21 @@ function Death({ session }: { session: StaffSession }) {
       setDemoCommune(data.demo_communes[0]);
     });
   }, [run]);
+
+  const villageOptions = useMemo(
+    () => villages.map((v) => ({ value: v.code, label: v.label, sublabel: v.code })),
+    [villages],
+  );
+
   const prefill = useCallback(
     () => setForm({ ...emptyDeath(), ...DEMO_DEATH, village_code: (villages.find((v) => v.commune_code === demoCommune) ?? villages[0])?.code ?? '' }),
     [villages, demoCommune],
   );
+
   useEffect(() => {
     if (demo.demo && villages.length) prefill();
   }, [demo.demo, villages, prefill]);
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run('send', async () => {
@@ -439,46 +618,84 @@ function Death({ session }: { session: StaffSession }) {
       setForm(emptyDeath());
     });
   };
+
   const set = (patch: Partial<ReturnType<typeof emptyDeath>>) => setForm((f) => ({ ...f, ...patch }));
+
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[3fr_2fr]">
-      <Card title="Death notification" icon="file" action={<Button variant="ghost" onClick={prefill}>Fill demo record</Button>}>
-        <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
-          <label className="label">
-            National ID of the deceased {form.deceased_national_id === DEMO_DEATH.deceased_national_id && <Prefilled />}
-            <input className="field font-mono tracking-wider" inputMode="numeric" pattern="\d{9,12}" required autoComplete="off" value={form.deceased_national_id} onChange={(e) => set({ deceased_national_id: e.target.value.replace(/\D/g, '').slice(0, 12) })} />
+    <div className="w-full space-y-5">
+      <Card
+        title={t('hospital.deathTitle')}
+        icon="file"
+        action={
+          <Button variant="ghost" onClick={prefill}>
+            {t('hospital.fillDemo')}
+          </Button>
+        }
+      >
+        <form onSubmit={submit} className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+          <label className="label min-w-0">
+            {t('hospital.deceasedId')} {form.deceased_national_id === DEMO_DEATH.deceased_national_id && <Prefilled />}
+            <input
+              className="field font-mono tracking-wider"
+              inputMode="numeric"
+              pattern="\d{9,12}"
+              required
+              autoComplete="off"
+              value={form.deceased_national_id}
+              onChange={(e) => set({ deceased_national_id: e.target.value.replace(/\D/g, '').slice(0, 12) })}
+            />
           </label>
-          <label className="label">
-            Full name
+          <label className="label min-w-0">
+            {t('hospital.fullName')}
             <input className="field" required minLength={2} value={form.deceased_name} onChange={(e) => set({ deceased_name: e.target.value })} />
           </label>
-          <label className="label">
-            Date of death
-            <input className="field" type="date" required value={form.died_on} onChange={(e) => set({ died_on: e.target.value })} />
-          </label>
-          <div className="sm:col-span-2">
-            <span className="label">Home village</span>
-            <VillagePicker villages={villages} value={form.village_code} onChange={(code) => set({ village_code: code })} />
+          <div className="min-w-0">
+            <span className="label">{t('hospital.diedOn')}</span>
+            <DatePicker required value={form.died_on} onChange={(v) => set({ died_on: v })} ariaLabel={t('hospital.diedOn')} />
           </div>
-          <label className="label sm:col-span-2">
-            Cause of death <span className="hint">(stays in this hospital — never sent)</span>
+          <div className="min-w-0 sm:col-span-2">
+            <span className="label">{t('hospital.homeVillage')}</span>
+            <Select
+              value={form.village_code}
+              onChange={(code) => set({ village_code: code })}
+              options={villageOptions}
+              searchable
+              required
+              placeholder={t('hospital.chooseVillage')}
+              searchPlaceholder={t('hospital.searchVillage')}
+              ariaLabel={t('hospital.homeVillage')}
+            />
+          </div>
+          <label className="label min-w-0 sm:col-span-2">
+            {t('hospital.causeOfDeath')} <span className="hint">{t('hospital.causeHint')}</span>
             <input className="field" maxLength={200} value={form.cause} onChange={(e) => set({ cause: e.target.value })} />
           </label>
-          {error && <div className="sm:col-span-2"><Alert tone="red">{error}</Alert></div>}
-          {done !== undefined && <div className="sm:col-span-2"><Alert tone={done ? 'green' : 'red'}>{done ? 'Sent to the commune registrar.' : 'The registry could not be reached. Try again.'}</Alert></div>}
+          {error && (
+            <div className="sm:col-span-2">
+              <Alert tone="red">{error}</Alert>
+            </div>
+          )}
+          {done !== undefined && (
+            <div className="sm:col-span-2">
+              <Alert tone={done ? 'green' : 'red'}>{done ? t('hospital.deathSent') : t('hospital.deathFailed')}</Alert>
+            </div>
+          )}
           <div className="sm:col-span-2">
             <Button type="submit" icon="arrow" busy={busy === 'send'}>
-              Send death notification
+              {t('hospital.sendDeath')}
             </Button>
           </div>
         </form>
       </Card>
-      <Card title="What happens next" icon="info">
-        <ol className="space-y-3 text-sm text-slate-600">
-          {['The commune registrar receives the name, ID, date and village — not the cause.', 'Once approved, NSAF stops any benefit payments to that person.', 'IDPoor is told so the household record stays correct.'].map((t, i) => (
-            <li key={t} className="flex gap-3">
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-bold text-accent">{i + 1}</span>
-              {t}
+
+      <Card title={t('hospital.whatNextTitle')} icon="info">
+        <ol className="grid gap-3 text-sm text-[#4A5568] sm:grid-cols-3">
+          {[t('hospital.next1'), t('hospital.next2'), t('hospital.next3')].map((text, i) => (
+            <li key={text} className="flex flex-col gap-2 rounded-md border border-[#E2E8F0] bg-[#f8fafc] p-3.5">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary-500 text-xs font-bold text-white">
+                {i + 1}
+              </span>
+              <span>{text}</span>
             </li>
           ))}
         </ol>
@@ -487,36 +704,56 @@ function Death({ session }: { session: StaffSession }) {
   );
 }
 
-function Workspace({ session }: { session: StaffSession }) {
-  const [tab, setTab] = useState<'birth' | 'death'>('birth');
+function Workspace({
+  session,
+  tab,
+  onCount,
+}: {
+  session: StaffSession;
+  tab: HospitalTab;
+  onCount: (n: number) => void;
+}) {
   const [version, setVersion] = useState(0);
-  return (
-    <>
-      <Tabs value={tab} onChange={setTab} options={[['birth', 'Birth notification'], ['death', 'Death notification']]} />
-      {tab === 'birth' ? (
-        <>
-          <NewBirth session={session} onSent={() => setVersion((v) => v + 1)} />
-          <Births session={session} version={version} />
-        </>
-      ) : (
-        <Death session={session} />
-      )}
-    </>
-  );
+  const births = usePoll<any>(() => api('/api/hospital/births'), 2500, [version]);
+  const count = births.data?.items?.length ?? 0;
+
+  useEffect(() => {
+    onCount(count);
+  }, [count, onCount]);
+
+  if (tab === 'sent') return <Births session={session} data={births.data} error={births.error} refresh={births.refresh} />;
+  if (tab === 'death') return <Death session={session} />;
+  return <NewBirth session={session} onSent={() => setVersion((v) => v + 1)} />;
 }
 
 export default function Hospital() {
+  const { t } = useI18n();
+  const [tab, setTab] = useState<HospitalTab>('birth');
+  const [sentCount, setSentCount] = useState<number>();
+
+  useEffect(() => {
+    document.title = `${t('hospital.title')} — ${t('hospital.agency')}`;
+  }, [t]);
+
   return (
-    <StaffPortal
+    <AgencyShell
       base="/api/hospital"
-      icon="hospital"
-      agency="Health facility system"
-      title="Birth & death notification"
-      subtitle="Record a birth once at the bedside. It travels to every office that needs it — and only the part each one needs."
-      facts={['The mother’s ID is checked against the national ID service', 'Medical details never leave the hospital']}
-      accounts={[{ username: 'nurse.sophea', label: 'Nurse · Referral Hospital' }, { username: 'nurse.vanna', label: 'Midwife · Health Centre' }]}
+      agencyKey="hospital"
+      systemName={t('hospital.agency')}
+      systemSub={t('hospital.title')}
+      accounts={[
+        { username: 'nurse.sophea', label: t('hospital.acc1') },
+        { username: 'nurse.vanna', label: t('hospital.acc2') },
+      ]}
+      navItems={[
+        { id: 'birth', label: t('hospital.tabBirth'), icon: 'baby' },
+        { id: 'sent', label: t('hospital.tabSent'), icon: 'file', count: sentCount },
+        { id: 'death', label: t('hospital.tabDeath'), icon: 'alert' },
+      ]}
+      activeNav={tab}
+      onNavChange={(id) => setTab(id as HospitalTab)}
     >
-      {(session) => <Workspace session={session} />}
-    </StaffPortal>
+      {(session) => <Workspace session={session} tab={tab} onCount={setSentCount} />}
+    </AgencyShell>
   );
 }

@@ -4,3 +4,4 @@ dist/
 deploy/keys/
 *.pem
 *.log
+.DS_Store

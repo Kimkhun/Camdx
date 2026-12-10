@@ -1,57 +1,81 @@
 @import "tailwindcss";
 
-/* Navy for structure, one blue for actions, a thin gold rule as the "official" accent.
-   Fonts are system fonts; the Khmer font is bundled with the app. */
+/* Design tokens aligned 1:1 with verify.gov.kh (Chakra UI primary scale + Kantumruy Pro).
+   Contrast verified for WCAG AA / Apple HIG: muted labels use #596579 (5.95:1 on white). */
 @theme {
-  --color-navy: #0a2a5e;
-  --color-navy-dark: #061c42;
-  --color-accent: #0b4fb3;
-  --color-accent-dark: #083c8a;
-  --color-accent-soft: #eef4fc;
-  --color-gold: #c9a447;
-  --color-canvas: #f3f5f9;
-  --font-sans: "Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans Khmer", sans-serif;
+  --color-primary-50: #f2f8fc;
+  --color-primary-100: #b1e1ff;
+  --color-primary-200: #83c7fc;
+  --color-primary-300: #53aaf7;
+  --color-primary-400: #258bf3;
+  --color-primary-500: #014f99;
+  --color-primary-600: #025eab;
+  --color-primary-700: #004b7b;
+  --color-primary-800: #00344d;
+  --color-primary-900: #00151f;
+
+  --color-canvas: #f2f2f2;
+  --color-surface: #ffffff;
+  --color-border: #e2e8f0;
+  --color-ink: #333333;
+  --color-ink-strong: #2d3748;
+  --color-ink-secondary: #4a5568;
+  --color-ink-muted: #596579;
+  --color-hover-subtle: #edf2f7;
+
+  --font-sans: "Kantumruy Pro", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+:root {
+  --ease-out-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-in-smooth: cubic-bezier(0.4, 0, 1, 1);
 }
 
 body {
   background: var(--color-canvas);
-  color: #0f172a;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  font-feature-settings: "kern";
   -webkit-font-smoothing: antialiased;
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(66, 153, 225, 0.6);
 }
 
-.field {
-  @apply mt-1.5 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-xs transition placeholder:text-slate-400 read-only:bg-slate-50 focus:border-accent focus:ring-3 focus:ring-accent/15 focus:outline-none;
-}
-.label {
-  @apply block text-[13px] font-semibold text-slate-700;
-}
-.hint {
-  @apply font-normal text-slate-400;
-}
-.th {
-  @apply px-4 py-2.5 text-left text-[11px] font-semibold tracking-wider whitespace-nowrap text-slate-500 uppercase;
-}
-.td {
-  @apply px-4 py-3 align-top text-sm;
-}
-.eyebrow {
-  @apply text-[11px] font-semibold tracking-[0.12em] uppercase;
+@layer components {
+  .field {
+    @apply mt-1.5 block min-h-[44px] w-full rounded-md border border-[#E2E8F0] bg-white px-3.5 py-2 text-base text-[#333333] shadow-xs transition-all duration-200 ease-in-out placeholder:text-[#596579] read-only:bg-[#f2f2f2] focus:border-primary-500 focus:ring-3 focus:ring-[#4299e1]/40 focus:outline-none md:min-h-[40px] md:text-sm;
+  }
+  .label {
+    @apply block text-sm font-semibold text-[#2D3748];
+  }
+  .hint {
+    @apply font-normal text-[#596579];
+  }
+  .th {
+    @apply px-4 py-3 text-left text-xs font-semibold tracking-wider whitespace-nowrap text-[#596579] uppercase;
+  }
+  .td {
+    @apply px-4 py-3 align-top text-sm text-[#333333];
+  }
+  .eyebrow {
+    @apply text-xs font-semibold tracking-[0.08em] text-[#596579] uppercase;
+  }
 }
 
-/* A faint guilloche-like pattern for certificates and the sign-in panel. */
-.pattern {
-  background-image: radial-gradient(circle at 1px 1px, rgb(255 255 255 / 0.08) 1px, transparent 0);
-  background-size: 18px 18px;
-}
-.pattern-light {
-  background-image:
-    repeating-linear-gradient(45deg, rgb(11 79 179 / 0.035) 0 2px, transparent 2px 9px),
-    repeating-linear-gradient(-45deg, rgb(201 164 71 / 0.05) 0 2px, transparent 2px 9px);
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes rise {
@@ -59,13 +83,135 @@ body {
     opacity: 0;
     transform: translateY(6px);
   }
-}
-.rise {
-  animation: rise 0.25s ease-out;
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes popInUp {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes drawerIn {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes checkPop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.page-enter {
+  animation: pageEnter 0.28s var(--ease-out-smooth) both;
+}
+
+.rise {
+  animation: rise 0.26s var(--ease-out-smooth) both;
+}
+
+.pop-in {
+  transform-origin: top center;
+  animation: popIn 0.18s var(--ease-out-smooth) both;
+}
+
+.pop-in-up {
+  transform-origin: bottom center;
+  animation: popInUp 0.18s var(--ease-out-smooth) both;
+}
+
+.fade-in {
+  animation: fadeIn 0.2s var(--ease-in-out-smooth) both;
+}
+
+.modal-in {
+  animation: modalIn 0.22s var(--ease-out-smooth) both;
+}
+
+.drawer-in {
+  animation: drawerIn 0.24s var(--ease-out-smooth) both;
+}
+
+.check-pop {
+  animation: checkPop 0.16s var(--ease-out-smooth) both;
+}
+
+.stagger-children > * {
+  animation: rise 0.3s var(--ease-out-smooth) both;
+}
+.stagger-children > *:nth-child(1) { animation-delay: 0ms; }
+.stagger-children > *:nth-child(2) { animation-delay: 40ms; }
+.stagger-children > *:nth-child(3) { animation-delay: 80ms; }
+.stagger-children > *:nth-child(4) { animation-delay: 120ms; }
+.stagger-children > *:nth-child(5) { animation-delay: 160ms; }
+.stagger-children > *:nth-child(6) { animation-delay: 200ms; }
+.stagger-children > *:nth-child(7) { animation-delay: 240ms; }
+.stagger-children > *:nth-child(8) { animation-delay: 280ms; }
+
 @media (prefers-reduced-motion: reduce) {
-  .rise {
-    animation: none;
+  .page-enter,
+  .rise,
+  .pop-in,
+  .pop-in-up,
+  .fade-in,
+  .modal-in,
+  .drawer-in,
+  .check-pop,
+  .stagger-children > * {
+    animation: none !important;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
   }
 }
