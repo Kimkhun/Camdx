@@ -3,6 +3,23 @@ export type Lang = 'en' | 'km';
 export type InterpolationVars = Record<string, string | number>;
 
 const KH_ZONE = 'Asia/Phnom_Penh';
+const KH_MONTHS = ['មករា', 'កុម្ភៈ', 'មីនា', 'មេសា', 'ឧសភា', 'មិថុនា', 'កក្កដា', 'សីហា', 'កញ្ញា', 'តុលា', 'វិច្ឆិកា', 'ធ្នូ'];
+const KH_DATE_PARTS = new Intl.DateTimeFormat('en-GB', {
+  year: 'numeric', month: 'numeric', day: '2-digit', timeZone: KH_ZONE,
+});
+const KH_HOURS_MINUTES = new Intl.DateTimeFormat('en-GB', {
+  hour: '2-digit', minute: '2-digit', timeZone: KH_ZONE,
+});
+
+// Some browsers fall back to English month names for km-KH.
+export function khmerCalendarDate(year: string | number | undefined, month: number, day?: string): string {
+  return [day, KH_MONTHS[month - 1], year].filter((part) => part !== undefined).join(' ');
+}
+
+function khmerDate(value: Date, withYear: boolean): string {
+  const parts = Object.fromEntries(KH_DATE_PARTS.formatToParts(value).map(({ type, value }) => [type, value]));
+  return khmerCalendarDate(withYear ? parts.year : undefined, Number(parts.month), parts.day);
+}
 
 export function resolveInitialLang(saved: string | null | undefined, defaultLang: Lang = 'en'): Lang {
   if (saved === 'km' || saved === 'en') return saved;
@@ -27,14 +44,15 @@ export function createTranslator<Dict extends Record<string, string>>(
 }
 
 export function formatDateTime(v: string, lang: Lang): string {
-  const locale = lang === 'km' ? 'km-KH' : 'en-GB';
-  return new Intl.DateTimeFormat(locale, {
+  const value = new Date(v);
+  if (lang === 'km') return `${khmerDate(value, false)}, ${KH_HOURS_MINUTES.format(value)}`;
+  return new Intl.DateTimeFormat('en-GB', {
     day: '2-digit',
     month: 'short',
     hour: '2-digit',
     minute: '2-digit',
     timeZone: KH_ZONE,
-  }).format(new Date(v));
+  }).format(value);
 }
 
 export function formatTime(v: string, lang: Lang): string {
@@ -49,12 +67,13 @@ export function formatTime(v: string, lang: Lang): string {
 }
 
 export function formatDate(v: string, lang: Lang): string {
-  const locale = lang === 'km' ? 'km-KH' : 'en-GB';
   const normalized = v.length === 10 ? `${v}T00:00:00+07:00` : v;
-  return new Intl.DateTimeFormat(locale, {
+  const value = new Date(normalized);
+  if (lang === 'km') return khmerDate(value, true);
+  return new Intl.DateTimeFormat('en-GB', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
     timeZone: KH_ZONE,
-  }).format(new Date(normalized));
+  }).format(value);
 }

@@ -10,6 +10,7 @@ import {
 import type { InterpolationVars, Lang } from './core.ts';
 import { DICTIONARIES } from './dictionaries/index.ts';
 import type { TranslationKey } from './dictionaries/index.ts';
+import { serviceLabel } from './service-text.ts';
 
 export type { Lang, TranslationKey };
 
@@ -19,6 +20,7 @@ type I18nContextValue = {
   lang: Lang;
   setLang: (lang: Lang) => void;
   t: (key: TranslationKey, vars?: InterpolationVars) => string;
+  label: (value: string, translated?: string | null) => string;
   formatDate: (v: string) => string;
   formatDateTime: (v: string) => string;
   formatTime: (v: string) => string;
@@ -54,6 +56,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       lang,
       setLang,
       t,
+      label: (value, translated) => serviceLabel(lang, value, translated),
       formatDate: (v: string) => formatKhDate(v, lang),
       formatDateTime: (v: string) => formatKhDateTime(v, lang),
       formatTime: (v: string) => formatKhTime(v, lang),

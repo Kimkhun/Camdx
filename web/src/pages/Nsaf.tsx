@@ -24,7 +24,7 @@ function Queue({
   filter: FilterKey;
   onCounts: (c: Counts) => void;
 }) {
-  const { t, formatDate } = useI18n();
+  const { t, label, formatDate } = useI18n();
   const { data, error, refresh } = usePoll<any>(() => api('/api/nsaf/cases'), 2000);
   const action = useAction();
 
@@ -85,7 +85,7 @@ function Queue({
                     <div className="text-xs text-[#596579]">{formatDate(c.date_of_birth)}</div>
                   </td>
                   <td className="td">
-                    <div className="font-medium text-[#1d1d1f]">{c.commune_name}</div>
+                    <div className="font-medium text-[#1d1d1f]">{label(c.commune_name, c.commune_name_km)}</div>
                     <div className="font-mono text-xs text-[#596579]">{c.commune_code}</div>
                   </td>
                   <td className="td font-mono text-sm text-[#4A5568]">{c.mother_id_masked}</td>

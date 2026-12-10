@@ -1,10 +1,18 @@
 import { Fragment, useEffect, useState } from 'react';
 import { api } from '../lib/api.ts';
-import { useI18n } from '../lib/i18n/index.tsx';
+import { useI18n, type TranslationKey } from '../lib/i18n/index.tsx';
 import { AgencyShell, Alert, Card, Empty, Icon, Pill, cx, usePoll } from '../lib/ui.tsx';
 
 type HealthFilter = 'all' | 'today' | 'upcoming' | 'done';
 type Counts = Record<HealthFilter, number>;
+
+const VISIT_LABEL_KEYS: Partial<Record<number, TranslationKey>> = {
+  0: 'health.visitAtBirth',
+  42: 'health.visit6Weeks',
+  70: 'health.visit10Weeks',
+  98: 'health.visit14Weeks',
+  270: 'health.visit9Months',
+};
 
 function Schedule({
   filter,
@@ -17,12 +25,16 @@ function Schedule({
   onQueryChange: (q: string) => void;
   onCounts: (c: Counts) => void;
 }) {
-  const { t, formatDate } = useI18n();
+  const { t, label, formatDate } = useI18n();
   const { data, error } = usePoll<any>(() => api('/api/immunization/newborns'), 2000);
   const [expanded, setExpanded] = useState<string | null>(null);
 
   const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
   const items: any[] = data?.items ?? [];
+  const visitLabel = ({ days, label }: { days: number; label: string }) => {
+    const key = VISIT_LABEL_KEYS[days];
+    return key ? t(key) : label;
+  };
 
   const isToday = (n: any) => n.next?.due === today;
   const isDone = (n: any) => !n.next;
@@ -47,7 +59,7 @@ function Schedule({
     if (filter === 'today' && !isToday(n)) return false;
     if (filter === 'upcoming' && !isUpcoming(n)) return false;
     if (filter === 'done' && !isDone(n)) return false;
-    if (term && !n.baby_ref.toLowerCase().includes(term) && !n.facility_name.toLowerCase().includes(term)) return false;
+    if (term && !n.baby_ref.toLowerCase().includes(term) && !n.facility_name.toLowerCase().includes(term) && !label(n.facility_name).toLowerCase().includes(term)) return false;
     return true;
   });
 
@@ -98,8 +110,8 @@ function Schedule({
                         <Pill tone="green">{t('health.completed')}</Pill>
                       )}
                     </div>
-                    <p className="mt-2 text-xs font-medium text-[#4A5568]">{n.facility_name}</p>
-                    <p className="mt-1 text-xs text-[#596579]">{n.next?.vaccines.join(', ') ?? '—'}</p>
+                    <p className="mt-2 text-xs font-medium text-[#4A5568]">{label(n.facility_name)}</p>
+                    <p className="mt-1 text-xs text-[#596579]">{n.next?.vaccines.map((vaccine: string) => label(vaccine)).join(', ') ?? '—'}</p>
                     <button
                       type="button"
                       aria-expanded={isOpen}
@@ -114,10 +126,10 @@ function Schedule({
                         {n.visits.map((v: any) => (
                           <div key={v.label} className="rounded-lg border border-[#E2E8F0] bg-white p-3 text-xs">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="font-bold text-[#1d1d1f]">{v.label}</span>
+                              <span className="font-bold text-[#1d1d1f]">{visitLabel(v)}</span>
                               <span className="font-medium text-[#596579]">{formatDate(v.due)}</span>
                             </div>
-                            <p className="mt-1 text-[#4A5568]">{v.vaccines.join(', ')}</p>
+                            <p className="mt-1 text-[#4A5568]">{v.vaccines.map((vaccine: string) => label(vaccine)).join(', ')}</p>
                           </div>
                         ))}
                       </div>
@@ -155,7 +167,7 @@ function Schedule({
                           <td className="td font-mono text-sm font-semibold text-[#1d1d1f]">{n.baby_ref}</td>
                           <td className="td whitespace-nowrap">{formatDate(n.date_of_birth)}</td>
                           <td className="td">{n.sex === 'F' ? t('sex.F') : t('sex.M')}</td>
-                          <td className="td">{n.facility_name}</td>
+                          <td className="td">{label(n.facility_name)}</td>
                           <td className="td">
                             {n.next ? (
                               <Pill tone={n.next.due === today ? 'amber' : 'blue'}>
@@ -166,7 +178,7 @@ function Schedule({
                             )}
                           </td>
                           <td className="td max-w-xs whitespace-normal text-sm text-[#4A5568]">
-                            {n.next?.vaccines.join(', ') ?? '—'}
+                            {n.next?.vaccines.map((vaccine: string) => label(vaccine)).join(', ') ?? '—'}
                           </td>
                           <td className="td">
                             <button
@@ -187,10 +199,10 @@ function Schedule({
                                 {n.visits.map((v: any) => (
                                   <div key={v.label} className="rounded-lg border border-[#E2E8F0] bg-white p-3 text-xs">
                                     <div className="flex items-center justify-between gap-2">
-                                      <span className="font-bold text-[#1d1d1f]">{v.label}</span>
+                                      <span className="font-bold text-[#1d1d1f]">{visitLabel(v)}</span>
                                       <span className="font-medium text-[#596579]">{formatDate(v.due)}</span>
                                     </div>
-                                    <p className="mt-1.5 text-[#4A5568]">{v.vaccines.join(', ')}</p>
+                                    <p className="mt-1.5 text-[#4A5568]">{v.vaccines.map((vaccine: string) => label(vaccine)).join(', ')}</p>
                                   </div>
                                 ))}
                               </div>

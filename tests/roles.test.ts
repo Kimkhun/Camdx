@@ -22,7 +22,7 @@ const db: Db = {
       const found = sessions[`${params[1]}:${params[0]}`];
       if (found) rows.push(found);
     } else if (text.includes('FROM registrations WHERE birth_event_id')) {
-      rows.push({ birth_event_id: RECORD, commune_code: 'DEMO-C01', mother_national_id: '000100000002', status: 'new', baby_name: 'Test', mother_id_verified: true });
+      rows.push({ birth_event_id: RECORD, commune_code: 'DEMO-C01', village_code: 'DEMO-C01-V01', mother_national_id: '000100000002', status: 'new', baby_name: 'Test', mother_id_verified: true });
     }
     return { rows, rowCount: rows.length };
   },
@@ -32,7 +32,13 @@ const keys = generateKeyPairSync('ed25519');
 const app = createApp('test');
 registryRoutes(app, {
   db,
-  geo: { communeName: (c: string) => c } as never,
+  geo: {
+    communeName: (code: string, lang?: string) => lang === 'km' ? 'ឃុំសាកល្បង' : code,
+    village: (code: string) => code === 'DEMO-C01-V01' ? {
+      village_name_kh: 'ភូមិសាកល្បង', commune_name_kh: 'ឃុំសាកល្បង',
+      district_name_kh: 'ស្រុកសាកល្បង', province_name_kh: 'ខេត្តសាកល្បង',
+    } : undefined,
+  } as never,
   call: async () => ({ ok: true, status: 200, data: {} }),
   certificateKey: keys.privateKey,
   certificatePublicKey: keys.publicKey,
@@ -41,7 +47,10 @@ registryRoutes(app, {
 const get = (url: string, cookie?: string) => app.inject({ method: 'GET', url, headers: cookie ? { cookie } : {} });
 
 test('a registrar can read a record from their own commune', async () => {
-  assert.equal((await get(`/api/registry/records/${RECORD}`, 'br_registrar=token-a')).statusCode, 200);
+  const res = await get(`/api/registry/records/${RECORD}`, 'br_registrar=token-a');
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.json().commune_name_km, 'ឃុំសាកល្បង');
+  assert.match(res.json().mother_address_km, /ភូមិសាកល្បង/);
 });
 
 test('a registrar from commune B cannot read a record from commune A (403)', async () => {

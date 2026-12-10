@@ -36,6 +36,14 @@ const PURPOSE_KEYS: Record<string, TranslationKey> = {
   VACCINATION_SCHEDULE: 'parent.purposeVaccination',
 };
 
+const AGENCY_KEYS: Record<string, TranslationKey> = {
+  hospital: 'agency.hospital',
+  'national-id': 'agency.nationalId',
+  idpoor: 'agency.idpoor',
+  nsaf: 'agency.nsaf',
+  immunization: 'agency.immunization',
+};
+
 const DEMO_PARENTS: [string, TranslationKey][] = [
   ['000100004521', 'parent.demo1'],
   ['000100001009', 'parent.demo2'],
@@ -174,7 +182,7 @@ function SignIn({ onDone }: { onDone: (s: { display_name: string; csrf: string }
 }
 
 function Child({ child, csrf, onChange }: { child: any; csrf: string; onChange: () => void }) {
-  const { t, formatDate, formatDateTime } = useI18n();
+  const { t, label, formatDate, formatDateTime } = useI18n();
   const pack = usePoll<any>(() => api(`/api/registry/parent/children/${child.id}/family-package`), 8000, [child.id, child.status]);
   const access = usePoll<any>(() => api(`/api/registry/parent/children/${child.id}/access-log`), 15000, [child.id, child.status]);
   const [name, setName] = useState('');
@@ -205,7 +213,7 @@ function Child({ child, csrf, onChange }: { child: any; csrf: string; onChange: 
             <Icon name="check" className="h-5 w-5" strokeWidth={2.8} />
           </span>
           <p className="text-sm leading-snug">
-            <strong>{child.baby_name}</strong> {t('parent.registeredAt')} <strong>{child.commune_name}</strong>.
+            <strong>{child.baby_name}</strong> {t('parent.registeredAt')} <strong>{label(child.commune_name, child.commune_name_km)}</strong>.
           </p>
         </div>
       )}
@@ -246,7 +254,7 @@ function Child({ child, csrf, onChange }: { child: any; csrf: string; onChange: 
       ) : (
         <Section title={child.baby_name ?? t('parent.unnamed')} icon="baby">
           <p className="text-sm text-[#4A5568]">
-            {t('parent.born')} {formatDate(child.date_of_birth)} · {child.facility_name}
+            {t('parent.born')} {formatDate(child.date_of_birth)} · {label(child.facility_name)}
           </p>
           <div className="mt-3">
             {child.status === 'waiting_for_name' ? (
@@ -272,7 +280,7 @@ function Child({ child, csrf, onChange }: { child: any; csrf: string; onChange: 
               </form>
             ) : child.status === 'needs_documents' ? (
               <Alert tone="amber">
-                {t('parent.needsDocs')}: {child.status_reason}
+                {t('parent.needsDocs')}: {child.status_reason && label(child.status_reason)}
               </Alert>
             ) : (
               <Pill tone="blue">
@@ -307,10 +315,10 @@ function Child({ child, csrf, onChange }: { child: any; csrf: string; onChange: 
           {(all ? entries : entries.slice(0, 5)).map((e, i) => (
             <li key={`${e.accessed_at}-${i}`} className="rise mb-3.5 ml-4">
               <span className="absolute -left-1.5 mt-1.5 h-3 w-3 rounded-full border-2 border-white bg-primary-500" />
-              <p className="text-sm font-bold text-[#2D3748]">{e.actor}</p>
-              <p className="text-sm text-[#4A5568]">{e.action}</p>
+              <p className="text-sm font-bold text-[#2D3748]">{label(e.actor)}</p>
+              <p className="text-sm text-[#4A5568]">{label(e.action)}</p>
               <p className="text-xs font-medium text-[#596579]">
-                {formatDateTime(e.accessed_at)} · {PURPOSE_KEYS[e.purpose] ? t(PURPOSE_KEYS[e.purpose]) : e.purpose}
+                {formatDateTime(e.accessed_at)} · {PURPOSE_KEYS[e.purpose] ? t(PURPOSE_KEYS[e.purpose]) : label(e.purpose)}
               </p>
             </li>
           ))}
@@ -325,7 +333,7 @@ function Child({ child, csrf, onChange }: { child: any; csrf: string; onChange: 
           </button>
         )}
         {access.data?.unavailable?.length > 0 && (
-          <p className="mt-2 text-xs text-amber-800">{t('parent.couldNotReach', { list: access.data.unavailable.join(', ') })}</p>
+          <p className="mt-2 text-xs text-amber-800">{t('parent.couldNotReach', { list: access.data.unavailable.map((agency: string) => AGENCY_KEYS[agency] ? t(AGENCY_KEYS[agency]) : agency).join(', ') })}</p>
         )}
       </Section>
     </div>

@@ -55,7 +55,10 @@ function visitsFor(dob: string) {
 
 const app = createApp(NAME);
 const member = loadMember(NAME);
-const auth = staffAuth(app, db, { prefix: '/api/immunization', role: 'health', kind: 'health' });
+const auth = staffAuth(app, db, {
+  prefix: '/api/immunization', role: 'health', kind: 'health',
+  scopeLabelKm: (scope) => geo.provinceName(scope, 'km'),
+});
 
 app.get('/api/immunization/newborns', async (req) => {
   const session = await auth.require(req);

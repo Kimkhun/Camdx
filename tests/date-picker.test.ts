@@ -41,7 +41,7 @@ test('getCalendarDays generates a 42-cell Sunday-start grid with accurate month 
 
 test('formatDisplayDate and formatDisplayDateTime format valid strings for en and km', () => {
   assert.ok(formatDisplayDate('2026-12-10', 'en').includes('2026'));
-  assert.ok(formatDisplayDate('2026-12-10', 'km').includes('2026'));
+  assert.equal(formatDisplayDate('2026-12-10', 'km'), '10 ធ្នូ 2026');
   assert.match(formatDisplayDateTime('2026-12-10T14:35', 'en'), /14:35/);
   assert.match(formatDisplayDateTime('2026-12-10T14:35', 'km'), /14:35/);
   assert.equal(formatDisplayDate('', 'en'), '');

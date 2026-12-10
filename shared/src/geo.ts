@@ -13,14 +13,18 @@ export type Village = {
   commune_name: string;
   village_code: string;
   village_name: string;
+  province_name_kh?: string;
+  district_name_kh?: string;
+  commune_name_kh?: string;
+  village_name_kh?: string;
 };
 
 export type Geo = {
   source: 'dataef' | 'demo';
   villages: Village[];
   village(code: string): Village | undefined;
-  communeName(code: string): string;
-  provinceName(code: string): string;
+  communeName(code: string, lang?: 'km'): string;
+  provinceName(code: string, lang?: 'km'): string;
   /** Three communes used by the mock data: two in one province, one preferably in another. */
   demoCommunes: [Village[], Village[], Village[]];
 };
@@ -88,7 +92,12 @@ export function loadGeo(dataDir: string, service: string): Geo {
       if (i < 0) throw new Error(`${file}: missing column "${name}". Expected: ${COLUMNS.join(', ')}`);
       return i;
     });
-    villages = rows.map((r) => Object.fromEntries(COLUMNS.map((name, n) => [name, r[index[n]]])) as Village);
+    const khColumns = ['province_name_kh', 'district_name_kh', 'commune_name_kh', 'village_name_kh'] as const;
+    const khIndex = khColumns.map((name) => header.findIndex((h) => h.toLowerCase() === name));
+    villages = rows.map((r) => Object.fromEntries([
+      ...COLUMNS.map((name, n) => [name, r[index[n]]]),
+      ...khColumns.map((name, n) => [name, r[khIndex[n]]]),
+    ]) as Village);
     // A code that means two places would put a baby in the wrong village. Refuse rather than guess.
     const seen = new Set<string>();
     for (const v of villages) {
@@ -123,8 +132,14 @@ export function loadGeo(dataDir: string, service: string): Geo {
     source,
     villages,
     village: (code) => byVillage.get(code),
-    communeName: (code) => communes.get(code)?.[0].commune_name ?? code,
-    provinceName: (code) => villages.find((v) => v.province_code === code)?.province_name ?? code,
+    communeName: (code, lang) => {
+      const v = communes.get(code)?.[0];
+      return (lang === 'km' ? v?.commune_name_kh : '') || v?.commune_name || code;
+    },
+    provinceName: (code, lang) => {
+      const v = villages.find((v) => v.province_code === code);
+      return (lang === 'km' ? v?.province_name_kh : '') || v?.province_name || code;
+    },
     demoCommunes: chosen as Geo['demoCommunes'],
   };
 }

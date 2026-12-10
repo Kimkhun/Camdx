@@ -16,7 +16,7 @@ function Bar({ part, whole }: { part: number | null; whole: number | null }) {
 }
 
 export default function Dashboard() {
-  const { t } = useI18n();
+  const { t, label } = useI18n();
   const { data, error } = usePoll<any>(() => api('/api/registry/public/statistics'), 5000);
   const cell = (n: number | null) =>
     n === null ? (
@@ -53,7 +53,7 @@ export default function Dashboard() {
           >
             {data.items.map((r: any) => (
               <tr key={r.commune_code} className="hover:bg-[#f8fafc]">
-                <td className="td font-semibold text-[#2D3748]">{r.commune_name}</td>
+                <td className="td font-semibold text-[#2D3748]">{label(r.commune_name, r.commune_name_km)}</td>
                 <td className="td font-mono text-xs text-[#596579]">{r.commune_code}</td>
                 <td className="td">{cell(r.births)}</td>
                 <td className="td">

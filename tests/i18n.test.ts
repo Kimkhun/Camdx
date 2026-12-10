@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createTranslator, formatDate, formatDateTime, formatTime, interpolate, resolveInitialLang } from '../web/src/lib/i18n/core.ts';
 import { DICTIONARIES } from '../web/src/lib/i18n/dictionaries/index.ts';
+import { serviceError, serviceLabel } from '../web/src/lib/i18n/service-text.ts';
 
 test('resolveInitialLang defaults to en and honors valid stored values', () => {
   assert.equal(resolveInitialLang(null), 'en');
@@ -33,24 +34,39 @@ test('every English key has a matching non-empty Khmer translation and vice vers
   assert.deepEqual(kmKeys, enKeys);
 
   // Brand names or universal abbreviations that stay Latin even in Khmer are explicitly listed
-  const latinAllowed = new Set(['common.brandName', 'common.brandSub', 'common.demoTag', 'nav.faq', 'agency.nsaf', 'agency.idpoor', 'footer.contact']);
+  const latinAllowed = new Set(['common.brandName', 'common.brandSub', 'footer.contact', 'footer.archTitle2', 'exchange.agency']);
 
   for (const key of enKeys) {
     const enVal = DICTIONARIES.en[key as keyof typeof DICTIONARIES.en];
     const kmVal = DICTIONARIES.km[key as keyof typeof DICTIONARIES.km];
     assert.ok(enVal.trim().length > 0, `Empty EN string for ${key}`);
     assert.ok(kmVal.trim().length > 0, `Empty KM string for ${key}`);
+    const placeholders = (value: string) => (value.match(/\{\w+\}/g) ?? []).sort();
+    assert.deepEqual(placeholders(kmVal), placeholders(enVal), key);
     if (!latinAllowed.has(key)) {
       assert.match(kmVal, /[\u1780-\u17FF]/, `Expected Khmer characters in KM translation for ${key}, got "${kmVal}"`);
     }
   }
 });
 
+test('service text localizes known labels and keeps supplied names and unknown values intact', () => {
+  assert.equal(serviceLabel('km', 'ALLOWED'), 'អនុញ្ញាត');
+  assert.equal(serviceLabel('km', 'Registry name', 'បន្ទាយនាង'), 'បន្ទាយនាង');
+  assert.equal(serviceLabel('en', 'Registry name', 'បន្ទាយនាង'), 'Registry name');
+  assert.equal(serviceLabel('km', 'Unknown personal name'), 'Unknown personal name');
+  assert.equal(serviceError('en', 'wrong or expired code', 401), 'wrong or expired code');
+  assert.match(serviceError('km', 'wrong or expired code', 401), /លេខកូដ/);
+  assert.match(serviceError('km', 'unexpected error', 502), /សូមព្យាយាម/);
+  assert.equal(DICTIONARIES.km['exchange.agency'], 'CamDX Exchange');
+  assert.equal(DICTIONARIES.km['footer.archTitle2'], 'CamDX Exchange');
+});
+
 test('date and time formatters render Asia/Phnom_Penh values for both en and km', () => {
   const iso = '2026-06-15T08:30:00Z'; // 15:30 ICT in Phnom Penh
   assert.match(formatTime(iso, 'en'), /15:30:00/);
   assert.ok(formatDate('2026-06-15', 'en').includes('2026'));
-  assert.ok(formatDate('2026-06-15', 'km').length > 0);
+  assert.equal(formatDate('2026-06-15', 'km'), '15 មិថុនា 2026');
+  assert.equal(formatDate('2026-06-15T18:30:00Z', 'km'), '16 មិថុនា 2026');
   assert.ok(formatDateTime(iso, 'en').length > 0);
-  assert.ok(formatDateTime(iso, 'km').length > 0);
+  assert.equal(formatDateTime(iso, 'km'), '15 មិថុនា, 15:30');
 });

@@ -79,7 +79,7 @@ function StatusPill({ value, revoked }: { value: string; revoked?: boolean }) {
 }
 
 function Detail({ id, session, onChange }: { id: string; session: StaffSession; onChange: () => void }) {
-  const { t, formatDate, formatDateTime } = useI18n();
+  const { t, label, formatDate, formatDateTime } = useI18n();
   const { data: r, error: loadError, refresh } = usePoll<any>(() => api(`/api/registry/records/${id}`), 2000, [id]);
   const [reason, setReason] = useState('');
   const [mode, setMode] = useState<'' | 'documents' | 'revoke'>('');
@@ -149,7 +149,7 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
 
         {r.status_reason && r.status !== 'registered' && (
           <Alert tone="amber" title={t('commune.waitingDocsTitle')}>
-            {r.status_reason}
+            {label(r.status_reason)}
           </Alert>
         )}
 
@@ -161,7 +161,7 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
           <FieldPair label={t('commune.fieldDob')}>
             {formatDateTime(r.born_at)} · {r.weight_grams} {t('hospital.grams')}
           </FieldPair>
-          <FieldPair label={t('commune.fieldPlace')}>{r.facility_name}</FieldPair>
+          <FieldPair label={t('commune.fieldPlace')}>{label(r.facility_name)}</FieldPair>
           <FieldPair label={t('commune.fieldMother')}>
             {r.mother_name}
             {r.mother_dob && <span className="font-normal text-[#596579]"> · {t('commune.bornLabel', { dob: r.mother_dob })}</span>}
@@ -173,7 +173,7 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
             {r.father_name ?? <span className="font-normal text-[#596579]">{t('commune.notGiven')}</span>}
           </FieldPair>
           <FieldPair label={t('commune.fieldAddress')}>
-            {r.mother_address} <span className="font-mono text-xs text-[#596579]">({r.commune_code})</span>
+            {label(r.mother_address, r.mother_address_km)} <span className="font-mono text-xs text-[#596579]">({r.commune_code})</span>
           </FieldPair>
         </dl>
 
@@ -235,10 +235,10 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
                 <div className="w-full min-w-0 flex-1 text-sm">
                   <p className="text-xl font-bold text-[#1d1d1f]">{r.baby_name}</p>
                   <p className="text-[#4A5568]">
-                    {t('commune.certBornLine', { date: formatDate(r.born_at), facility: r.facility_name })}
+                    {t('commune.certBornLine', { date: formatDate(r.born_at), facility: label(r.facility_name) })}
                   </p>
                   <p className="mt-1 text-[#4A5568]">
-                    {t('commune.certIssuedLine', { date: formatDate(r.registered_at), commune: r.commune_name })}
+                    {t('commune.certIssuedLine', { date: formatDate(r.registered_at), commune: label(r.commune_name, r.commune_name_km) })}
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <CopyButton value={r.qr_payload} />
@@ -410,7 +410,7 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
 }
 
 function Births({ session, records }: { session: StaffSession; records: ReturnType<typeof usePoll<any>> }) {
-  const { t, formatDateTime } = useI18n();
+  const { t, label, formatDateTime } = useI18n();
   const [selected, setSelected] = useState('');
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
@@ -480,7 +480,7 @@ function Births({ session, records }: { session: StaffSession; records: ReturnTy
                         {i.baby_name ?? <span className="text-[#596579]">{t('commune.noNameYet')}</span>}
                       </span>
                       <span className="block truncate text-xs text-[#4A5568]">
-                        {t('commune.bornAt', { dt: formatDateTime(i.born_at), facility: i.facility_name })}
+                        {t('commune.bornAt', { dt: formatDateTime(i.born_at), facility: label(i.facility_name) })}
                       </span>
                       <span className="block font-mono text-xs text-[#596579]">{i.baby_ref}</span>
                     </span>
@@ -508,7 +508,7 @@ function Births({ session, records }: { session: StaffSession; records: ReturnTy
 }
 
 function Deaths({ session, deaths }: { session: StaffSession; deaths: ReturnType<typeof usePoll<any>> }) {
-  const { t, formatDate } = useI18n();
+  const { t, label, formatDate } = useI18n();
   const { busy, error, run } = useAction();
   const [message, setMessage] = useState('');
 
@@ -530,7 +530,7 @@ function Deaths({ session, deaths }: { session: StaffSession; deaths: ReturnType
                 <strong className="text-[#1d1d1f]">{d.deceased_name}</strong>{' '}
                 <span className="ml-1 font-mono text-[#596579]">{d.id_masked}</span>
                 <span className="block text-xs text-[#4A5568]">
-                  {t('commune.diedLine', { date: formatDate(d.died_on), facility: d.facility_name })}
+                  {t('commune.diedLine', { date: formatDate(d.died_on), facility: label(d.facility_name) })}
                 </span>
               </span>
               {d.status === 'registered' && d.nsaf_notified && d.idpoor_notified ? (

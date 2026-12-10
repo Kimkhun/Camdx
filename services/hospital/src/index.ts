@@ -124,7 +124,12 @@ const demoCommuneCodes = geo.demoCommunes.map((c) => c[0].commune_code);
 const catchmentProvinces = new Set(geo.demoCommunes.map((c) => c[0].province_code));
 const catchment = geo.villages
   .filter((v) => catchmentProvinces.has(v.province_code))
-  .map((v) => ({ code: v.village_code, label: `${v.village_name}, ${v.commune_name}, ${v.district_name}`, commune_code: v.commune_code }));
+  .map((v) => ({
+    code: v.village_code,
+    label: `${v.village_name}, ${v.commune_name}, ${v.district_name}`,
+    label_km: [v.village_name_kh || v.village_name, v.commune_name_kh || v.commune_name, v.district_name_kh || v.district_name].join(', '),
+    commune_code: v.commune_code,
+  }));
 
 app.get('/api/hospital/villages', async (req) => {
   await auth.require(req);

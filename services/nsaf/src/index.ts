@@ -76,6 +76,7 @@ app.get('/api/nsaf/cases', async (req) => {
       date_of_birth: r.date_of_birth,
       commune_code: r.commune_code,
       commune_name: geo.communeName(r.commune_code),
+      commune_name_km: geo.communeName(r.commune_code, 'km'),
       mother_id_masked: r.mother_id_masked,
       eligible: true,
       registration: r.registered_on ? 'registered' : 'awaiting',

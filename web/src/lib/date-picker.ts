@@ -1,4 +1,5 @@
 import type { Lang } from './i18n/core.ts';
+import { khmerCalendarDate } from './i18n/core.ts';
 
 export type CalendarDay = {
   date: string;
@@ -60,8 +61,8 @@ export function getCalendarDays(year: number, month: number): CalendarDay[] {
 }
 
 export function formatMonthYear(year: number, month: number, lang: Lang): string {
-  const locale = lang === 'km' ? 'km-KH-u-nu-latn' : 'en-GB';
-  return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
+  if (lang === 'km') return khmerCalendarDate(year, month);
+  return new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
     new Date(Date.UTC(year, month - 1, 1)),
   );
 }
@@ -69,8 +70,8 @@ export function formatMonthYear(year: number, month: number, lang: Lang): string
 export function formatDisplayDate(isoDate: string, lang: Lang): string {
   const parsed = parseIsoDate(isoDate);
   if (!parsed) return '';
-  const locale = lang === 'km' ? 'km-KH-u-nu-latn' : 'en-GB';
-  return new Intl.DateTimeFormat(locale, {
+  if (lang === 'km') return khmerCalendarDate(parsed.year, parsed.month, pad2(parsed.day));
+  return new Intl.DateTimeFormat('en-GB', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',

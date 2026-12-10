@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api.ts';
 import { useI18n } from '../lib/i18n/index.tsx';
 import type { TranslationKey } from '../lib/i18n/index.tsx';
+import { auditReason } from '../lib/i18n/service-text.ts';
 import {
   AgencyCrest,
   AgencyShell,
@@ -211,9 +212,9 @@ function FieldChips({ fields, tone }: { fields: string[]; tone: 'send' | 'receiv
 }
 
 function PolicyTable({ policy }: { policy: Policy }) {
-  const { t } = useI18n();
+  const { t, label: serviceLabel } = useI18n();
   const keys = Object.keys(policy.members);
-  const label = useCallback((k: string) => policy.members[k]?.label ?? k, [policy.members]);
+  const label = useCallback((k: string) => serviceLabel(policy.members[k]?.label ?? k), [policy.members, serviceLabel]);
   const [selectedPair, setSelectedPair] = useState<{ client: string; provider: string } | null>(null);
   const [callerFilter, setCallerFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
@@ -426,14 +427,14 @@ function PolicyTable({ policy }: { policy: Policy }) {
                     <div className="flex flex-wrap items-center gap-1.5">
                       {r.purposes.map((p) => (
                         <Pill key={p} tone="blue">
-                          <span title={policy.purposes[p] ?? p}>{p}</span>
+                          <span title={serviceLabel(policy.purposes[p] ?? p)}>{p}</span>
                         </Pill>
                       ))}
                     </div>
                   </div>
 
                   {r.purposes[0] && policy.purposes[r.purposes[0]] && (
-                    <p className="text-xs text-[#596579]">{policy.purposes[r.purposes[0]]}</p>
+                    <p className="text-xs text-[#596579]">{serviceLabel(policy.purposes[r.purposes[0]])}</p>
                   )}
 
                   <div className="grid min-w-0 grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
@@ -483,7 +484,7 @@ function AuditTable({
   onlyDenied: boolean;
   brokenAt?: number;
 }) {
-  const { t, formatTime } = useI18n();
+  const { t, lang, label, formatTime } = useI18n();
   if (!rows.length) {
     return <Empty>{onlyDenied ? t('exchange.noDenied') : t('exchange.noMessages')}</Empty>;
   }
@@ -524,14 +525,14 @@ function AuditTable({
                 <span className="mx-1.5 text-[#596579]">→</span>
                 <span className="font-mono text-xs text-[#4A5568]">{e.service}</span>
               </td>
-              <td className="td text-xs text-[#4A5568]">{e.purpose}</td>
+              <td className="td text-xs text-[#4A5568]">{label(e.purpose)}</td>
               <td className="td">
                 <Pill tone={e.result === 'ALLOWED' ? 'green' : e.result === 'DENIED' ? 'red' : 'amber'}>
-                  {e.result} {e.status_code}
+                  {label(e.result)} {e.status_code}
                 </Pill>
               </td>
-              <td className="td max-w-sm text-xs whitespace-normal">
-                {e.reason}{' '}
+              <td className="td max-w-sm text-xs whitespace-normal" title={e.reason || undefined}>
+                {auditReason(lang, e.reason)}{' '}
                 {e.stripped_fields && (
                   <span className="text-amber-800">
                     {t('exchange.gatewayRemoved')} {e.stripped_fields}
@@ -564,7 +565,7 @@ function Console({
   onCloseReset: () => void;
   onMeta: (m: { total: number; rules?: number }) => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [onlyDenied, setOnlyDenied] = useState(false);
   const all = usePoll<{ items: Entry[]; total: number; denied: number }>(() => api('/api/gateway/audit'), 1200);
   const denied = usePoll<{ items: Entry[] }>(() => api('/api/gateway/audit?result=DENIED'), 2000);
@@ -723,7 +724,9 @@ function Console({
                           ? t('exchange.attackDenied', { status: attempt.status })
                           : t('exchange.attackAllowed', { status: attempt.status })}
                       </p>
-                      <p className="bg-white px-3 py-2 text-xs text-[#333333]">{attempt.message}</p>
+                      <p className="bg-white px-3 py-2 text-xs text-[#333333]" title={attempt.message}>
+                        {auditReason(lang, attempt.message)}
+                      </p>
                     </div>
                   )}
                 </div>

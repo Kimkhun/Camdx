@@ -6,10 +6,10 @@ import { readQrFromSource } from '../lib/qr-decoder.ts';
 import { Alert, Button, FeatureGlyph, Icon, PublicPage, cx, useAction } from '../lib/ui.tsx';
 import { normalizeQrPayload, validateQrImageFile } from '../lib/verify-qr.ts';
 
-type Result = { valid: boolean; baby_name?: string; date_of_birth?: string; issuing_commune?: string };
+type Result = { valid: boolean; baby_name?: string; date_of_birth?: string; issuing_commune?: string; issuing_commune_km?: string };
 
 export default function Verify() {
-  const { t, formatDate } = useI18n();
+  const { t, label, formatDate } = useI18n();
   const [code, setCode] = useState('');
   const [result, setResult] = useState<Result>();
   const [scanning, setScanning] = useState(false);
@@ -23,7 +23,7 @@ export default function Verify() {
     const cleaned = normalizeQrPayload(qr);
     if (!cleaned) return Promise.resolve(false);
     setResult(undefined);
-    return run('check', async () => setResult(await api('/api/registry/public/verify', { body: { qr: cleaned } })));
+    return run('check', async () => setResult(await api('/api/registry/public/verify?localized=1', { body: { qr: cleaned } })));
   };
 
   const found = (qr: string) => {
@@ -220,7 +220,7 @@ export default function Verify() {
                   {[
                     [t('verify.fieldChild'), result.baby_name],
                     [t('verify.fieldDob'), formatDate(result.date_of_birth!)],
-                    [t('verify.fieldIssuedBy'), result.issuing_commune],
+                    [t('verify.fieldIssuedBy'), result.issuing_commune && label(result.issuing_commune, result.issuing_commune_km)],
                   ].map(([k, v]) => (
                     <div key={k} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-3">
                       <dt className="font-medium text-[#596579]">{k}</dt>

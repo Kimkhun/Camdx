@@ -11,7 +11,7 @@ import type { AgencyKey, IconName } from './icons.tsx';
 import { LanguageSwitcher } from './layout.tsx';
 import { Alert, Button, Prefilled } from './primitives.tsx';
 
-export type StaffSession = { display_name: string; scope_label: string; scope: string; csrf: string };
+export type StaffSession = { display_name: string; scope_label: string; scope_label_km?: string; scope: string; csrf: string };
 type Account = { username: string; label: string };
 
 export type AgencyNavItem = {
@@ -73,7 +73,7 @@ export function AgencyShell({
   toolbarAction?: ReactNode;
   children: (session: StaffSession) => ReactNode;
 }) {
-  const { t } = useI18n();
+  const { t, label } = useI18n();
   const { pathname } = useLocation();
   const [session, setSession] = useState<StaffSession | null>();
   const [username, setUsername] = useState(accounts[0].username);
@@ -211,6 +211,9 @@ export function AgencyShell({
   }
 
   const activeItem = navItems.find((n) => n.id === activeNav) ?? navItems[0];
+  const scopeLabel = agencyKey === 'nsaf' && session.scope === 'national'
+    ? t('nsaf.nationalScope')
+    : label(session.scope_label, session.scope_label_km);
 
   const sidebarContent = (
     <div className="flex h-full flex-col p-3">
@@ -221,7 +224,7 @@ export function AgencyShell({
           <p className="truncate text-[15px] font-bold tracking-tight text-[#1d1d1f]">{systemName}</p>
           <p className="mt-0.5 flex items-center gap-1.5 truncate text-xs font-medium text-[#596579]">
             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
-            <span className="truncate">{agencyKey === 'exchange' ? systemSub : session.scope_label}</span>
+            <span className="truncate">{agencyKey === 'exchange' ? systemSub : scopeLabel}</span>
           </p>
         </div>
       </div>
@@ -283,7 +286,7 @@ export function AgencyShell({
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#014f99] to-[#025eab] text-xs font-bold text-white shadow-2xs">
               {initials(session.display_name)}
             </span>
-            <span className="truncate text-xs font-bold text-[#1d1d1f]">{session.display_name}</span>
+            <span className="truncate text-xs font-bold text-[#1d1d1f]">{label(session.display_name)}</span>
           </div>
           <button
             type="button"

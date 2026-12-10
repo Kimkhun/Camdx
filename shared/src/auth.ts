@@ -100,8 +100,16 @@ const NO_SUCH_USER = hashPassword(randomToken());
 const loginBody = z.strictObject({ username: z.string().min(1).max(40), password: z.string().min(1).max(100) });
 
 /** Adds POST login, GET me, POST logout under the given prefix and returns the session kit. */
-export function staffAuth(app: FastifyInstance, db: Db, options: { prefix: string; role: string; kind: string }) {
+export function staffAuth(app: FastifyInstance, db: Db, options: {
+  prefix: string;
+  role: string;
+  kind: string;
+  scopeLabelKm?: (scope: string) => string;
+}) {
   const kit = sessionKit(db, { kind: options.kind, path: options.prefix.split('/').slice(0, 3).join('/') });
+  const withScopeLabel = <T extends { scope: string }>(session: T) => options.scopeLabelKm
+    ? { ...session, scope_label_km: options.scopeLabelKm(session.scope) }
+    : session;
 
   app.post(`${options.prefix}/login`, { preHandler: limit(20) }, async (req, reply) => {
     const { username, password } = loginBody.parse(req.body);
@@ -111,15 +119,15 @@ export function staffAuth(app: FastifyInstance, db: Db, options: { prefix: strin
     if (!user || user.role !== options.role || !passwordOk) {
       throw new HttpError(401, 'wrong username or password');
     }
-    return kit.create(reply, {
+    return withScopeLabel(await kit.create(reply, {
       subject: user.username,
       role: user.role,
       scope: user.scope,
       display_name: user.display_name,
       scope_label: user.scope_label,
-    });
+    }));
   });
-  app.get(`${options.prefix}/me`, async (req) => kit.require(req, options.role));
+  app.get(`${options.prefix}/me`, async (req) => withScopeLabel(await kit.require(req, options.role)));
   app.post(`${options.prefix}/logout`, async (req, reply) => {
     await kit.require(req);
     await kit.destroy(req, reply);

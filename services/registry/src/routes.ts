@@ -52,7 +52,10 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
   const hasMarriage = async (nationalId: string) => (await db.query('SELECT 1 FROM marriage_certificates WHERE mother_national_id=$1', [nationalId])).rows.length > 0;
 
   // ───────────────────────── Commune registrar ─────────────────────────
-  const staff = staffAuth(app, db, { prefix: '/api/registry/staff', role: 'registrar', kind: 'registrar' });
+  const staff = staffAuth(app, db, {
+    prefix: '/api/registry/staff', role: 'registrar', kind: 'registrar',
+    scopeLabelKm: (scope) => geo.communeName(scope, 'km'),
+  });
 
   /** 404 if it does not exist, 403 if it belongs to another commune. */
   async function ownRecord(req: FastifyRequest): Promise<{ session: Session; record: any }> {
@@ -79,6 +82,7 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
 
   app.get('/api/registry/records/:id', async (req) => {
     const { record } = await ownRecord(req);
+    const village = geo.village(record.village_code);
     await recordAccess(db, [record.birth_event_id], { action: 'Opened the birth record', actor: REGISTRAR, purpose: 'CIVIL_REGISTRATION' });
     return {
       ...record,
@@ -86,6 +90,10 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
       // The full ID is needed only while checking the record. After approval the server masks it.
       mother_national_id: record.status === 'registered' ? maskId(record.mother_national_id) : record.mother_national_id,
       commune_name: geo.communeName(record.commune_code),
+      commune_name_km: geo.communeName(record.commune_code, 'km'),
+      mother_address_km: village && [village.village_name_kh || village.village_name,
+        village.commune_name_kh || village.commune_name, village.district_name_kh || village.district_name,
+        village.province_name_kh || village.province_name].join(', '),
       has_marriage_certificate: await hasMarriage(record.mother_national_id),
       replaced_certificates: (await db.query(
         'SELECT certificate_number, revoke_reason, correction_reason, replaced_at FROM certificate_history WHERE birth_event_id=$1 ORDER BY replaced_at DESC',
@@ -273,6 +281,7 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
         baby_sex: r.baby_sex,
         date_of_birth: khDate(r.born_at),
         commune_name: geo.communeName(r.commune_code),
+        commune_name_km: geo.communeName(r.commune_code, 'km'),
         facility_name: r.facility_name,
         mother_name: r.mother_name,
         father_name: r.father_name,
@@ -319,7 +328,11 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
     // The signature proves it was issued; the status check proves it is still in force.
     const { rows } = await db.query('SELECT revoked_at FROM registrations WHERE certificate_number=$1 AND qr_payload=$2', [cert.no, qr.trim()]);
     if (!rows[0] || rows[0].revoked_at) return { valid: false };
-    return { valid: true, baby_name: cert.name, date_of_birth: cert.dob, issuing_commune: geo.communeName(cert.commune) };
+    const localized = (req.query as { localized?: string }).localized === '1';
+    return {
+      valid: true, baby_name: cert.name, date_of_birth: cert.dob, issuing_commune: geo.communeName(cert.commune),
+      ...(localized ? { issuing_commune_km: geo.communeName(cert.commune, 'km') } : {}),
+    };
   });
 
   // Counts only. Small numbers are hidden so a count can never point at one family.
@@ -337,7 +350,8 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
       items: rows.map((r) => {
         const safe = suppress(r.births, [r.within_30_days, r.late, r.pending], minimum);
         const [within_30_days, late, pending] = safe.parts;
-        return { commune_code: r.commune_code, commune_name: geo.communeName(r.commune_code), births: safe.births, within_30_days, late, pending };
+        return { commune_code: r.commune_code, commune_name: geo.communeName(r.commune_code),
+          commune_name_km: geo.communeName(r.commune_code, 'km'), births: safe.births, within_30_days, late, pending };
       }),
     };
   });

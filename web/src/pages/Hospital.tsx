@@ -3,6 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { api } from '../lib/api.ts';
 import { useI18n } from '../lib/i18n/index.tsx';
 import type { TranslationKey } from '../lib/i18n/index.tsx';
+import { serviceError } from '../lib/i18n/service-text.ts';
 import {
   AgencyShell,
   Alert,
@@ -45,21 +46,23 @@ const DEMO_MOTHERS = [
   { label: 'Ouk Chantrea', sex: 'M', id: '000100001004', father: '', baby: 'Ouk Sovan', weight: '3100', commune: 0, village: 2 },
 ];
 type DemoMother = (typeof DEMO_MOTHERS)[number];
-type Village = { code: string; label: string; commune_code: string };
+type Village = { code: string; label: string; label_km?: string; commune_code: string };
 type Delivery = { agency: string; status: string; error: string | null };
 
 function Deliveries({ items }: { items: Delivery[] }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   return (
     <div className="flex flex-wrap gap-1.5">
       {items.map((d) => {
         const agency = AGENCY_KEYS[d.agency] ? t(AGENCY_KEYS[d.agency]) : d.agency;
+        const status = d.status === 'failed' ? t('hospital.deliveryFailed')
+          : d.status === 'pending' ? t('hospital.deliveryPending') : d.status;
         return (
-          <span key={d.agency} title={d.error ?? ''}>
+          <span key={d.agency} title={d.error ? serviceError(lang, d.error) : undefined}>
             <Pill tone={d.status === 'delivered' ? 'green' : d.status === 'failed' ? 'red' : 'gray'}>
               {d.status === 'delivered'
                 ? t('hospital.statusReceived', { agency })
-                : t('hospital.statusOther', { agency, status: d.status })}
+                : t('hospital.statusOther', { agency, status })}
             </Pill>
           </span>
         );
@@ -114,7 +117,7 @@ function newId() {
 }
 
 function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => void }) {
-  const { t } = useI18n();
+  const { t, label, lang } = useI18n();
   const demo = useDemo();
   const [form, setForm] = useState(emptyForm);
   const [submission, setSubmission] = useState(newId);
@@ -135,8 +138,8 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
   }, [run]);
 
   const villageOptions = useMemo(
-    () => villages.map((v) => ({ value: v.code, label: v.label, sublabel: v.code })),
-    [villages],
+    () => villages.map((v) => ({ value: v.code, label: label(v.label, v.label_km), sublabel: v.code })),
+    [villages, label],
   );
 
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
@@ -258,13 +261,13 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-[#596579]">{PURPOSE_KEYS[d.agency] ? t(PURPOSE_KEYS[d.agency]) : ''}</p>
-                  {d.error && <p className="mt-1 text-xs text-red-700">{d.error}</p>}
+                  {d.error && <p className="mt-1 text-xs text-red-700">{serviceError(lang, d.error)}</p>}
                   {result.fields_sent && (
                     <details className="mt-2 text-xs text-[#4A5568]">
                       <summary className="cursor-pointer font-semibold text-primary-600 hover:underline">
                         {t('hospital.fieldsSent', { count: result.fields_sent[d.agency].length })}
                       </summary>
-                      <p className="mt-1 font-mono leading-5 text-[#596579]">{result.fields_sent[d.agency].join(', ')}</p>
+                      <p className="mt-1 leading-5 text-[#596579]">{result.fields_sent[d.agency].map((field: string) => label(field)).join(', ')}</p>
                     </details>
                   )}
                 </div>
@@ -580,7 +583,7 @@ const DEMO_DEATH = { deceased_national_id: '000100001010', deceased_name: 'Kong 
 const emptyDeath = () => ({ deceased_national_id: '', deceased_name: '', died_on: cambodiaToday(), village_code: '', cause: '' });
 
 function Death({ session }: { session: StaffSession }) {
-  const { t } = useI18n();
+  const { t, label } = useI18n();
   const demo = useDemo();
   const [form, setForm] = useState(emptyDeath);
   const [done, setDone] = useState<boolean>();
@@ -597,8 +600,8 @@ function Death({ session }: { session: StaffSession }) {
   }, [run]);
 
   const villageOptions = useMemo(
-    () => villages.map((v) => ({ value: v.code, label: v.label, sublabel: v.code })),
-    [villages],
+    () => villages.map((v) => ({ value: v.code, label: label(v.label, v.label_km), sublabel: v.code })),
+    [villages, label],
   );
 
   const prefill = useCallback(

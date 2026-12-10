@@ -90,11 +90,11 @@ export const communeEn = {
 } as const;
 
 export const communeKm: Record<keyof typeof communeEn, string> = {
-  'commune.agency': 'អត្រានុកូលដ្ឋាន',
-  'commune.title': 'ការចុះបញ្ជីអត្រានុកូលដ្ឋាន',
+  'commune.agency': 'ចុះបញ្ជីរដ្ឋប្បវេណី',
+  'commune.title': 'ការចុះបញ្ជីរដ្ឋប្បវេណី',
   'commune.subtitle': 'ទិន្នន័យកំណើតត្រូវបានបំពេញរួចជាស្រេចពីមន្ទីរពេទ្យ។ ពិនិត្យ អនុម័ត និងចេញសំបុត្រកំណើតចុះហត្ថលេខាឌីជីថល។',
   'commune.fact1': 'អ្នកមើលឃើញតែកំណើតនៅក្នុងឃុំ/សង្កាត់របស់អ្នកប៉ុណ្ណោះ',
-  'commune.fact2': 'វិញ្ញាបនបត្រមានហត្ថលេខាឌីជីថលដែលអ្នកណាក៏អាចផ្ទៀងផ្ទាត់បាន',
+  'commune.fact2': 'សាធារណជនអាចផ្ទៀងផ្ទាត់សំបុត្រកំណើតដែលមានហត្ថលេខាឌីជីថល។',
   'commune.acc1': 'មន្ត្រីអត្រានុកូលដ្ឋាន · ឃុំ/សង្កាត់ A',
   'commune.acc2': 'មន្ត្រីអត្រានុកូលដ្ឋាន · ឃុំ/សង្កាត់ B',
   'commune.acc3': 'មន្ត្រីអត្រានុកូលដ្ឋាន · ឃុំ/សង្កាត់ C',
@@ -103,15 +103,15 @@ export const communeKm: Record<keyof typeof communeEn, string> = {
 
   'commune.statusAll': 'កំណត់ត្រាទាំងអស់',
   'commune.statusNew': 'ថ្មី',
-  'commune.statusNeedsDocs': 'ត្រូវការឯកសារ',
+  'commune.statusNeedsDocs': 'រង់ចាំឯកសារ',
   'commune.statusWaitingName': 'រង់ចាំឈ្មោះ',
   'commune.statusRegistered': 'បានចុះបញ្ជី',
   'commune.statusRevoked': 'បានដកហូត',
-  'commune.checkIdBadge': 'ពិនិត្យអត្តសញ្ញាណ',
-  'commune.inboxTitle': 'ប្រអប់សំណើឃុំ/សង្កាត់',
+  'commune.checkIdBadge': 'ត្រូវពិនិត្យអត្តសញ្ញាណដោយផ្ទាល់',
+  'commune.inboxTitle': 'បញ្ជីសំណើចុះបញ្ជីកំណើត',
   'commune.searchPlaceholder': 'ស្វែងរកឈ្មោះ ឬលេខយោង…',
   'commune.inboxEmpty': 'មិនមានកំណត់ត្រាទេ។',
-  'commune.selectPrompt': 'សូមជ្រើសរើសកំណត់ត្រាពីប្រអប់សំណើដើម្បីពិនិត្យ។',
+  'commune.selectPrompt': 'ជ្រើសរើសកំណត់ត្រាពីបញ្ជីដើម្បីពិនិត្យ។',
   'commune.noNameYet': 'មិនទាន់មានឈ្មោះ',
   'commune.bornAt': 'កើត {dt} · {facility}',
 
@@ -141,7 +141,7 @@ export const communeKm: Record<keyof typeof communeEn, string> = {
 
   'commune.confirmDocs': 'ខ្ញុំបានទទួល និងពិនិត្យឯកសារដែលខ្វះរួចហើយ',
   'commune.confirmManualId': 'ខ្ញុំបានពិនិត្យអត្តសញ្ញាណរបស់ម្តាយដោយផ្ទាល់រួចហើយ',
-  'commune.unlocksAfterName': 'ការអនុម័តនឹងបើកនៅពេលឪពុកម្តាយបន្ថែមឈ្មោះក្នុងច្រកទ្វាររបស់ពួកគេ។',
+  'commune.unlocksAfterName': 'អ្នកអាចអនុម័តបាន ក្រោយឪពុកម្តាយបញ្ចូលឈ្មោះទារកក្នុងសេវាសម្រាប់ឪពុកម្តាយ។',
   'commune.approveBtn': 'អនុម័ត និងចេញសំបុត្រកំណើត',
   'commune.requestDocsBtn': 'ស្នើសុំឯកសារបន្ថែម',
 
@@ -150,12 +150,12 @@ export const communeKm: Record<keyof typeof communeEn, string> = {
   'commune.certIssuedLine': 'ចេញថ្ងៃ {date} ដោយ {commune}',
   'commune.revokeBtn': 'ដកហូត',
   'commune.correctReissueBtn': 'កែតម្រូវកំណត់ត្រា និងចេញសំបុត្រថ្មី',
-  'commune.reissueNote': 'លេខសំបុត្រចាស់នឹងឈប់ផ្ទៀងផ្ទាត់បាន។ គ្រួសារនឹងឃើញសំបុត្រថ្មីក្នុងច្រកទ្វារភ្លាមៗ។',
+  'commune.reissueNote': 'កូដ QR ចាស់នឹងលែងមានសុពលភាព។ ឪពុកម្តាយអាចមើលសំបុត្រកំណើតថ្មីតាមសេវារបស់ខ្លួន។',
   'commune.whatCorrected': 'អ្វីដែលត្រូវបានកែតម្រូវ និងមូលហេតុ',
   'commune.defaultCorrectionReason': 'កែតម្រូវថ្ងៃខែឆ្នាំកំណើតតាមកំណត់ត្រាមន្ទីរពេទ្យ',
   'commune.issueCorrectedBtn': 'ចេញសំបុត្រកំណើតដែលបានកែតម្រូវ',
   'commune.replaces': 'ជំនួសលេខ',
-  'commune.nsafTold': 'បានជូនដំណឹងទៅ ប.ស.ស រួចហើយ — កញ្ចប់គ្រួសារអាចទូទាត់បានឥឡូវនេះ',
+  'commune.nsafTold': 'បានជូនដំណឹងទៅ ប.ស.ស។ មន្ត្រី ប.ស.ស អាចទូទាត់ប្រាក់ឧបត្ថម្ភសម្រាប់ករណីដែលមានសិទ្ធិ។',
   'commune.nsafNotTold': 'មិនទាន់បានជូនដំណឹងទៅ ប.ស.ស នៅឡើយទេ។',
   'commune.retryNsaf': 'ផ្ញើឡើងវិញ',
 
@@ -175,7 +175,7 @@ export const communeKm: Record<keyof typeof communeEn, string> = {
   'commune.deathRegisteredPill': 'បានចុះបញ្ជី · បានជូនដំណឹងស្ថាប័ន',
   'commune.deathSendAgain': 'ផ្ញើម្តងទៀត',
   'commune.deathApproveBtn': 'អនុម័តការចុះបញ្ជីមរណភាព',
-  'commune.deathApprovedMsg': 'បានចុះបញ្ជីមរណភាព។ បញ្ឈប់ការទូទាត់ ប.ស.ស៖ {stopped}។ បានធ្វើបច្ចុប្បន្នភាព IDPoor៖ {idpoor}។',
+  'commune.deathApprovedMsg': 'បានចុះបញ្ជីមរណភាព។ បញ្ឈប់ការទូទាត់ ប.ស.ស៖ {stopped}។ បានធ្វើបច្ចុប្បន្នភាព ប័ណ្ណក្រីក្រ៖ {idpoor}។',
   'commune.yes': 'បាទ/ចាស',
   'commune.notYet': 'មិនទាន់',
 };

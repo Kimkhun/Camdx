@@ -28,6 +28,10 @@ test('the downloaded DataEF file is clean: unique 8-digit codes, each inside its
   }
   assert.equal(new Set(geo.villages.map((v) => v.village_code)).size, geo.villages.length);
   assert.equal(buildSeed(geo).births.length, 14);
+  const first = geo.villages[0];
+  assert.match(first.village_name_kh ?? '', /[\u1780-\u17FF]/);
+  assert.match(geo.communeName(first.commune_code, 'km'), /[\u1780-\u17FF]/);
+  assert.match(geo.provinceName(first.province_code, 'km'), /[\u1780-\u17FF]/);
 });
 
 test('a CSV that uses one village code twice is refused', () => {
@@ -51,6 +55,7 @@ test('a CSV with the documented columns is loaded and drives the mock data', () 
     const geo = loadGeo(dir, 'test');
     assert.equal(geo.source, 'dataef');
     assert.equal(geo.communeName('C2'), 'Commune C2');
+    assert.equal(geo.communeName('C2', 'km'), 'Commune C2');
     assert.equal(geo.village('C3-V1')?.province_name, 'Province, P2');
     assert.deepEqual(geo.demoCommunes.map((c) => c[0].commune_code), ['C1', 'C2', 'C3']);
     assert.equal(buildSeed(geo).births.length, 14);
