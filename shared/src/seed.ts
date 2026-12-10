@@ -1,17 +1,22 @@
-// Mock data only. No real people. IDs start with 000 so they are obviously fake.
+// Mock data only. No real people. IDs start with 000 and phone numbers with 000 so they are obviously fake.
 import { seedUuid } from './crypto.ts';
 import type { Geo } from './geo.ts';
 
 export type IdPoor = 'poor' | 'vulnerable' | 'none';
+/** certificate: a marriage record exists. traditional: married by custom, no marriage record. none: not married. */
+export type Marriage = 'certificate' | 'traditional' | 'none';
 
-type FamilySpec = { mother: string; father: string | null; dob: string; slot: 0 | 1 | 2; village: number; idpoor?: IdPoor; married?: boolean; idValid?: boolean; id?: string };
+type FamilySpec = {
+  mother: string; father: string | null; dob: string; slot: 0 | 1 | 2; village: number; idpoor?: IdPoor;
+  marriage?: Marriage; acknowledged?: boolean; residence?: 'digital' | 'paper'; idValid?: boolean; id?: string;
+};
 
-// Families 1-7 have no birth yet: use them for live demos. Families 8-20 already have births.
+// Families 1-7 have no birth yet: use them for live demos. Families 8 onwards already have births.
 const FAMILIES: FamilySpec[] = [
   { mother: 'Chan Sreymom', father: 'Sok Vibol', dob: '1998-03-14', slot: 0, village: 0, idpoor: 'poor', id: '000100004521' },
   { mother: 'Keo Bopha', father: 'Ly Sambath', dob: '1995-07-02', slot: 0, village: 1 },
   { mother: 'Lim Sreyneang', father: 'Chhun Piseth', dob: '2000-11-23', slot: 1, village: 0 },
-  { mother: 'Ouk Chantrea', father: null, dob: '1999-01-09', slot: 0, village: 2, married: false },
+  { mother: 'Ouk Chantrea', father: null, dob: '1999-01-09', slot: 0, village: 2, marriage: 'none' },
   { mother: 'Nhem Pisey', father: 'Roeun Makara', dob: '1993-05-30', slot: 1, village: 1 },
   { mother: 'Sar Kunthea', father: 'Mech Sophea', dob: '1997-09-18', slot: 2, village: 0 },
   { mother: 'Meas Rachana', father: 'Vann Kosal', dob: '1996-12-05', slot: 0, village: 0 },
@@ -22,57 +27,130 @@ const FAMILIES: FamilySpec[] = [
   { mother: 'Tep Sokunthea', father: 'Khun Dararith', dob: '1998-06-16', slot: 0, village: 2, idpoor: 'poor' },
   { mother: 'Yim Channary', father: 'Phan Sokha', dob: '1999-03-08', slot: 0, village: 0 },
   { mother: 'Mao Sreyleak', father: 'Un Chamroeun', dob: '2002-01-21', slot: 0, village: 1 },
-  { mother: 'Chhim Davy', father: null, dob: '2000-07-29', slot: 0, village: 2, married: false },
+  // Scenario: unmarried, father not recorded. Must not block registration.
+  { mother: 'Chhim Davy', father: null, dob: '2000-07-29', slot: 0, village: 2, marriage: 'none' },
+  // Scenario: twins.
   { mother: 'Ung Theary', father: 'Ngin Sopheak', dob: '1995-11-12', slot: 0, village: 0 },
   { mother: 'Seng Vanny', father: 'Long Narith', dob: '1997-04-04', slot: 0, village: 1, idValid: false, id: '000100009999' },
   { mother: 'Khiev Dalin', father: 'Sam Oudom', dob: '1991-09-25', slot: 1, village: 0 },
   { mother: 'Em Socheata', father: 'Touch Veasna', dob: '1996-02-17', slot: 1, village: 2 },
   { mother: 'Prak Nary', father: 'Hout Samnang', dob: '1994-12-30', slot: 2, village: 1 },
+  // Scenario: not married, both parents confirmed the father at the hospital.
+  { mother: 'Mean Sopheap', father: 'Chhoeun Rotha', dob: '2001-08-08', slot: 0, village: 0, marriage: 'none', acknowledged: true },
+  // Scenario: traditional wedding, no marriage record.
+  { mother: 'Nuon Kanha', father: 'Sorn Vichet', dob: '1999-10-21', slot: 0, village: 1, marriage: 'traditional' },
+  // Scenario: paper-only family book. The parent uploads a photo of it.
+  { mother: 'Oeun Sreypich', father: 'Pov Sambo', dob: '1997-02-26', slot: 0, village: 2, residence: 'paper' },
+  // Scenario: home birth.
+  { mother: 'Hem Leakhena', father: 'Moeun Visoth', dob: '1995-05-13', slot: 0, village: 0, idpoor: 'vulnerable' },
+  // Scenario: 45 days old, not registered yet (grace period).
+  { mother: 'Kim Sreyroth', father: 'Ouk Rithy', dob: '1998-12-01', slot: 0, village: 1 },
 ];
 
-export type RegState = 'new' | 'registered' | 'waiting_for_name' | 'needs_documents';
+export type RegState = 'new' | 'registered' | 'waiting_for_name';
 
-type BirthSpec = { key: string; family: number; name: string | null; sex: 'F' | 'M'; daysAgo: number; hoursAgo?: number; weight: number; state: RegState; registeredAfter?: number; paid?: boolean };
+type BirthSpec = {
+  key: string; family: number; name: string | null; sex: 'F' | 'M'; daysAgo: number; hoursAgo?: number; weight: number;
+  state: RegState; registeredAfter?: number; paid?: boolean; place?: 'facility' | 'home'; attendant?: 'surgeon' | 'doctor' | 'midwife' | 'other';
+};
 
 const BIRTHS: BirthSpec[] = [
   { key: 'b01', family: 8, name: 'Heng Visal', sex: 'M', daysAgo: 24, weight: 3200, state: 'registered', registeredAfter: 5 },
   { key: 'b02', family: 9, name: 'Noun Sreynich', sex: 'F', daysAgo: 20, weight: 2950, state: 'registered', registeredAfter: 3, paid: true },
   { key: 'b03', family: 10, name: 'Chea Rithy', sex: 'M', daysAgo: 9, weight: 3100, state: 'registered', registeredAfter: 2 },
   { key: 'b04', family: 11, name: 'Seng Kalyan', sex: 'F', daysAgo: 52, weight: 3350, state: 'registered', registeredAfter: 38 },
-  { key: 'b05', family: 12, name: 'Khun Sovath', sex: 'M', daysAgo: 0, hoursAgo: 5, weight: 2700, state: 'new' },
+  { key: 'b05', family: 12, name: 'Khun Sovath', sex: 'M', daysAgo: 0, hoursAgo: 5, weight: 2700, state: 'new', attendant: 'doctor' },
   { key: 'b06', family: 13, name: 'Phan Sreyka', sex: 'F', daysAgo: 0, hoursAgo: 4, weight: 3050, state: 'new' },
   { key: 'b07', family: 14, name: null, sex: 'F', daysAgo: 2, weight: 2900, state: 'waiting_for_name' },
-  { key: 'b08', family: 15, name: 'Chhim Panha', sex: 'M', daysAgo: 3, weight: 3000, state: 'needs_documents' },
-  { key: 'b09', family: 16, name: 'Ngin Sokha', sex: 'F', daysAgo: 0, hoursAgo: 3, weight: 2300, state: 'new' },
-  { key: 'b10', family: 16, name: 'Ngin Sokhom', sex: 'F', daysAgo: 0, hoursAgo: 3, weight: 2250, state: 'new' },
+  { key: 'b08', family: 15, name: 'Chhim Panha', sex: 'M', daysAgo: 3, weight: 3000, state: 'new' },
+  { key: 'b09', family: 16, name: 'Ngin Sokha', sex: 'F', daysAgo: 0, hoursAgo: 3, weight: 2300, state: 'new', attendant: 'surgeon' },
+  { key: 'b10', family: 16, name: 'Ngin Sokhom', sex: 'F', daysAgo: 0, hoursAgo: 3, weight: 2250, state: 'new', attendant: 'surgeon' },
   { key: 'b11', family: 17, name: 'Long Vicheka', sex: 'M', daysAgo: 0, hoursAgo: 2, weight: 3150, state: 'new' },
   { key: 'b12', family: 18, name: 'Sam Monyrath', sex: 'M', daysAgo: 15, weight: 3400, state: 'registered', registeredAfter: 4 },
   { key: 'b13', family: 19, name: 'Touch Leakena', sex: 'F', daysAgo: 1, weight: 3000, state: 'new' },
   { key: 'b14', family: 20, name: 'Hout Piseth', sex: 'M', daysAgo: 12, weight: 3250, state: 'registered', registeredAfter: 6 },
+  { key: 'b15', family: 21, name: 'Chhoeun Sovanmony', sex: 'F', daysAgo: 1, weight: 3080, state: 'new' },
+  { key: 'b16', family: 22, name: 'Sorn Reaksa', sex: 'M', daysAgo: 2, weight: 3310, state: 'new' },
+  { key: 'b17', family: 23, name: 'Pov Sreyneath', sex: 'F', daysAgo: 3, weight: 2870, state: 'new' },
+  { key: 'b18', family: 24, name: 'Moeun Chanrith', sex: 'M', daysAgo: 1, weight: 3150, state: 'new', place: 'home', attendant: 'midwife' },
+  { key: 'b19', family: 25, name: 'Ouk Bormey', sex: 'F', daysAgo: 45, weight: 3020, state: 'new' },
 ];
+
+// Older, already registered births so the statistics page has numbers. Synthetic names built from common name parts.
+const SURNAMES = ['Sok', 'Chan', 'Keo', 'Lim', 'Heng', 'Pich', 'Kong', 'Ros', 'Tep', 'Yim', 'Mao', 'Ung', 'Seng', 'Vong', 'Chhay', 'Nget', 'Phal', 'Soy', 'Sun', 'Prum', 'Chea'];
+const FEMALE = ['Sreyneath', 'Bopha', 'Kanika', 'Sophea', 'Raksmey', 'Chenda', 'Malis', 'Nita', 'Pisey', 'Sreyoun', 'Vanna', 'Sokha'];
+const MALE = ['Dara', 'Rithy', 'Sovann', 'Vuthy', 'Kosal', 'Rathana', 'Sambath', 'Visal', 'Bunna', 'Makara', 'Chanthy', 'Samnang'];
+const HISTORY = 44;
+
+for (let i = 0; i < HISTORY; i++) {
+  const married = i % 5 !== 3;
+  const fatherSurname = SURNAMES[(i + 7) % SURNAMES.length];
+  FAMILIES.push({
+    mother: `${SURNAMES[i % SURNAMES.length]} ${FEMALE[i % FEMALE.length]}`,
+    father: married ? `${fatherSurname} ${MALE[(i + 3) % MALE.length]}` : null,
+    dob: `${1988 + (i % 15)}-${String(1 + (i % 12)).padStart(2, '0')}-${String(1 + ((i * 7) % 28)).padStart(2, '0')}`,
+    slot: (i % 3) as 0 | 1 | 2,
+    village: i % 4,
+    idpoor: i % 4 === 0 ? 'poor' : i % 7 === 0 ? 'vulnerable' : 'none',
+    marriage: married ? 'certificate' : 'none',
+  });
+  const daysAgo = 35 + ((i * 37) % 300);
+  const late = i % 6 === 0;
+  const sex = i % 2 ? 'M' : 'F';
+  BIRTHS.push({
+    key: `h${String(i).padStart(2, '0')}`,
+    family: FAMILIES.length,
+    name: `${married ? fatherSurname : SURNAMES[i % SURNAMES.length]} ${sex === 'M' ? MALE[(i + 5) % MALE.length] : FEMALE[(i + 5) % FEMALE.length]}`,
+    sex,
+    daysAgo,
+    weight: 2600 + ((i * 53) % 1200),
+    state: 'registered',
+    registeredAfter: late ? Math.min(45 + ((i * 13) % 200), daysAgo - 1) : 1 + ((i * 7) % 28),
+    paid: i % 8 === 0, // these families are IDPoor "poor" (i % 4 === 0), so eligible
+    place: i === 17 ? 'home' : 'facility',
+    attendant: i % 9 === 0 ? 'doctor' : 'midwife',
+  });
+}
 
 /** Calendar date in Cambodia (UTC+7). */
 export const khDate = (iso: string | number | Date): string => new Date(new Date(iso).getTime() + 7 * 3600_000).toISOString().slice(0, 10);
 
 export const newBabyRef = (birthEventId: string): string => `BR-${birthEventId.replace(/-/g, '').slice(0, 8).toUpperCase()}`;
 
+/**
+ * Tracking number of the notice of live birth (Inter-Ministerial Prakas 4772, Praka 6 and Annex 1). The real format is
+ * set by the Ministry of Health's digital health database; this one is clearly a demo number.
+ */
+export const newTrackingNumber = (birthEventId: string, bornAt: string | Date): string =>
+  `DEMO-LBN-${khDate(bornAt).replace(/-/g, '')}-${birthEventId.replace(/-/g, '').slice(8, 14).toUpperCase()}`;
+
+const fakePhone = (n: number) => `000 000 ${String(n).padStart(3, '0')}`;
+
 export function buildSeed(geo: Geo, now = Date.now()) {
-  const [a, b, c] = geo.demoCommunes;
+  const [a, , c] = geo.demoCommunes;
+  // Both demo facilities are public (Prakas 4772, Praka 3). Their codes are not real facility codes.
   const facilities = [
-    { code: 'DEMO-HF-01', name: 'Demo Referral Hospital One', province_code: a[0].province_code },
-    { code: 'DEMO-HF-02', name: 'Demo Health Centre Two', province_code: c[0].province_code },
+    { code: 'DEMO-HF-01', name: 'Demo Referral Hospital One', type: 'public', province_code: a[0].province_code, village_code: a[0].village_code },
+    { code: 'DEMO-HF-02', name: 'Demo Health Centre Two', type: 'public', province_code: c[0].province_code, village_code: c[0].village_code },
   ];
 
   const families = FAMILIES.map((f, i) => {
     const villages = geo.demoCommunes[f.slot];
     const village = villages[f.village % villages.length];
+    const marriage: Marriage = f.marriage ?? (f.father ? 'certificate' : 'none');
     return {
       national_id: f.id ?? `00010000${String(1001 + i)}`,
       mother_name: f.mother,
       mother_dob: f.dob,
+      mother_phone: fakePhone(100 + i),
       father_name: f.father,
+      father_phone: f.father ? fakePhone(500 + i) : null,
       idpoor: f.idpoor ?? ('none' as IdPoor),
-      married: f.married ?? true,
+      marriage,
+      /** A marriage record exists in the civil registry. */
+      married: marriage === 'certificate',
+      acknowledged: f.acknowledged ?? false,
+      residence: f.residence ?? 'digital',
       id_valid: f.idValid ?? true,
       slot: f.slot,
       village,
@@ -86,14 +164,21 @@ export function buildSeed(geo: Geo, now = Date.now()) {
     const bornAt = new Date(now - spec.daysAgo * 86_400_000 - (spec.hoursAgo ?? 6) * 3600_000).toISOString();
     const registeredAt = spec.registeredAfter === undefined ? null : new Date(new Date(bornAt).getTime() + spec.registeredAfter * 86_400_000).toISOString();
     const facility = facilities[family.slot === 2 ? 1 : 0];
+    const siblings = BIRTHS.filter((s) => s.family === spec.family && s.daysAgo === spec.daysAgo && s.hoursAgo === spec.hoursAgo).length;
+    const place = spec.place ?? 'facility';
     return {
       birth_event_id: birthEventId,
       baby_ref: newBabyRef(birthEventId),
+      tracking_number: newTrackingNumber(birthEventId, bornAt),
       baby_name: spec.name,
       baby_sex: spec.sex,
       born_at: bornAt,
       dob: khDate(bornAt),
       weight_grams: spec.weight,
+      birth_type: siblings === 2 ? 'twin' : siblings === 3 ? 'triplet' : 'single',
+      place_of_birth_type: place,
+      place_village_code: place === 'facility' ? facility.village_code : family.village.village_code,
+      attendant_type: spec.attendant ?? 'midwife',
       state: spec.state,
       registered_at: registeredAt,
       paid: spec.paid ?? false,

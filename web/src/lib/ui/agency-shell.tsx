@@ -8,7 +8,7 @@ import { cx } from './cx.ts';
 import { useAction, useDemo } from './hooks.ts';
 import { AgencyCrest, ArchitectureCrest, Icon } from './icons.tsx';
 import type { AgencyKey, IconName } from './icons.tsx';
-import { LanguageSwitcher } from './layout.tsx';
+import { LanguageSwitcher, PrototypeBanner } from './layout.tsx';
 import { Alert, Button, Prefilled } from './primitives.tsx';
 
 export type StaffSession = { display_name: string; scope_label: string; scope_label_km?: string; scope: string; csrf: string };
@@ -129,6 +129,7 @@ export function AgencyShell({
   if (!session) {
     return (
       <div className="flex min-h-screen flex-col bg-[#f5f5f7]">
+        <PrototypeBanner />
         <div className="flex items-center justify-between px-4 py-3 sm:px-6">
           <Link
             to="/"
@@ -385,6 +386,7 @@ export function AgencyShell({
 
       {/* Main Content Workspace */}
       <div className="flex min-w-0 flex-1 flex-col">
+        <PrototypeBanner />
         {/* Single Integrated Sticky macOS-style Toolbar */}
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[#E2E8F0] bg-white/95 px-4 backdrop-blur-md lg:px-6">
           <div className="flex min-w-0 items-center gap-3">

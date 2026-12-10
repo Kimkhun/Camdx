@@ -7,6 +7,7 @@ import { healthEn, healthKm } from './health.ts';
 import { homeEn, homeKm } from './home.ts';
 import { hospitalEn, hospitalKm } from './hospital.ts';
 import { infoEn, infoKm } from './info.ts';
+import { legalEn, legalKm } from './legal.ts';
 import { nsafEn, nsafKm } from './nsaf.ts';
 import { parentEn, parentKm } from './parent.ts';
 import { verifyEn, verifyKm } from './verify.ts';
@@ -23,6 +24,7 @@ export const en = {
   ...exchangeEn,
   ...parentEn,
   ...dashboardEn,
+  ...legalEn,
 } as const;
 
 export type TranslationKey = keyof typeof en;
@@ -39,6 +41,7 @@ export const km: Record<TranslationKey, string> = {
   ...exchangeKm,
   ...parentKm,
   ...dashboardKm,
+  ...legalKm,
 };
 
 export const DICTIONARIES: Record<Lang, Record<TranslationKey, string>> = { en, km };

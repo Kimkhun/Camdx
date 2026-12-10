@@ -14,6 +14,8 @@ import { readAccessLog, recordAccess } from '../../../shared/src/member.ts';
 import type { CallOptions, CallResult } from '../../../shared/src/member.ts';
 import { maskId } from '../../../shared/src/mask.ts';
 import { decodeCertificate, encodeCertificate } from '../../../shared/src/qr.ts';
+import { ACCEPTED, CATEGORIES, PATERNITY_BASES, checklist, defaultPaternity, paternityOptions, registrationType, workStatus } from '../../../shared/src/legal.ts';
+import type { ChecklistInput, RegistrationType } from '../../../shared/src/legal.ts';
 import { khDate } from '../../../shared/src/seed.ts';
 
 export type RegistryDeps = {
@@ -26,11 +28,49 @@ export type RegistryDeps = {
 
 export const REGISTRAR = 'Commune registrar';
 
-export function initialStatus(r: { baby_name: string | null; mother_id_verified: boolean; has_marriage_certificate: boolean }): { status: string; reason: string | null } {
-  if (!r.baby_name) return { status: 'waiting_for_name', reason: 'The parents have not confirmed a name yet' };
-  if (r.mother_id_verified && !r.has_marriage_certificate) return { status: 'needs_documents', reason: 'No marriage certificate on file' };
-  return { status: 'new', reason: null };
+/** The facts the document checklist is worked out from (shared/src/legal.ts). */
+export async function recordFacts(db: Db, r: any): Promise<ChecklistInput> {
+  const has = async (table: string) => (await db.query(`SELECT 1 FROM ${table} WHERE mother_national_id=$1`, [r.mother_national_id])).rows.length > 0;
+  const uploads = r.birth_event_id
+    ? (await db.query('SELECT category, document_type, status FROM document_uploads WHERE birth_event_id=$1', [r.birth_event_id])).rows
+    : [];
+  return {
+    facility_notice: true, // every record here arrived as a health facility's notice of live birth
+    mother_id_verified: r.mother_id_verified,
+    father_name: r.father_name,
+    marriage_record: await has('marriage_certificates'),
+    paternity_acknowledged: !!r.paternity_acknowledged,
+    residence_record: await has('residence_records'),
+    paternity_basis: r.paternity_basis ?? null,
+    uploads,
+  };
 }
+
+const typeOf = (r: any): RegistrationType => r.registration_type ?? registrationType(r.born_at);
+
+async function legalView(db: Db, r: any) {
+  const facts = await recordFacts(db, r);
+  const type = typeOf(r);
+  return {
+    registration_type: type,
+    days_since_birth: Math.floor(((r.registered_at ? new Date(r.registered_at) : new Date()).getTime() - new Date(r.born_at).getTime()) / 86_400_000),
+    checklist: checklist(facts, type),
+    paternity_options: paternityOptions(facts),
+    paternity_default: defaultPaternity(facts),
+  };
+}
+
+/** Recompute a record's work status after something changed (a name, an upload, a review). */
+async function refreshStatus(db: Db, birthEventId: string): Promise<void> {
+  const { rows } = await db.query('SELECT * FROM registrations WHERE birth_event_id=$1', [birthEventId]);
+  const r = rows[0];
+  if (!r || r.status === 'registered') return;
+  const next = workStatus(r.baby_name, checklist(await recordFacts(db, r), typeOf(r)));
+  await db.query('UPDATE registrations SET status=$2, status_reason=$3 WHERE birth_event_id=$1', [birthEventId, next.status, next.reason]);
+}
+
+const MAX_UPLOAD = 1_000_000; // bytes, after the browser has shrunk the photo
+const IMAGE = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/;
 
 /**
  * Hides small counts. If only one part of a total were hidden, it could be worked out by subtraction,
@@ -50,6 +90,15 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
   const { db, geo, call } = deps;
 
   const hasMarriage = async (nationalId: string) => (await db.query('SELECT 1 FROM marriage_certificates WHERE mother_national_id=$1', [nationalId])).rows.length > 0;
+  const villageLabel = (code: string | null, lang: 'en' | 'km') => {
+    const v = code ? geo.village(code) : undefined;
+    if (!v) return null;
+    return lang === 'km'
+      ? [v.village_name_kh || v.village_name, v.commune_name_kh || v.commune_name, v.district_name_kh || v.district_name, v.province_name_kh || v.province_name].join(', ')
+      : `${v.village_name}, ${v.commune_name}, ${v.district_name}, ${v.province_name}`;
+  };
+  const uploadList = async (id: string) =>
+    (await db.query('SELECT upload_id AS id, category, document_type, status, uploaded_at FROM document_uploads WHERE birth_event_id=$1 ORDER BY uploaded_at', [id])).rows;
 
   // ───────────────────────── Commune registrar ─────────────────────────
   const staff = staffAuth(app, db, {
@@ -95,6 +144,10 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
         village.commune_name_kh || village.commune_name, village.district_name_kh || village.district_name,
         village.province_name_kh || village.province_name].join(', '),
       has_marriage_certificate: await hasMarriage(record.mother_national_id),
+      place_of_birth: villageLabel(record.place_village_code, 'en'),
+      place_of_birth_km: villageLabel(record.place_village_code, 'km'),
+      ...(await legalView(db, record)),
+      uploads: await uploadList(record.birth_event_id),
       replaced_certificates: (await db.query(
         'SELECT certificate_number, revoke_reason, correction_reason, replaced_at FROM certificate_history WHERE birth_event_id=$1 ORDER BY replaced_at DESC',
         [record.birth_event_id],
@@ -110,24 +163,78 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
 
   app.post('/api/registry/records/:id/approve', async (req) => {
     const { session, record } = await ownRecord(req);
-    const input = z.strictObject({ documents_confirmed: z.boolean().optional(), manual_id_check_confirmed: z.boolean().optional() }).parse(req.body);
+    const input = z.strictObject({
+      documents_confirmed: z.boolean().optional(),
+      manual_id_check_confirmed: z.boolean().optional(),
+      paternity_basis: z.enum(PATERNITY_BASES as [string, ...string[]]).optional(),
+      late_reason: z.string().trim().max(300).optional(),
+      witness_name: z.string().trim().max(60).optional(),
+      witness_id_checked: z.boolean().optional(),
+    }).parse(req.body);
     if (record.status === 'registered') throw new HttpError(409, 'already registered');
+    // Minimum information: name, sex, date and place of birth (Law Art. 25(2)). Sex, date and place come with the notice.
     if (!record.baby_name) throw new HttpError(409, 'the baby has no name yet — the parents can add it in the parent portal');
-    if (record.status === 'needs_documents' && !input.documents_confirmed) throw new HttpError(409, 'confirm that the missing documents were received');
-    if (!record.mother_id_verified && !input.manual_id_check_confirmed) throw new HttpError(409, "confirm that you checked the mother's identity by hand");
+
+    const issued = new Date();
+    const type = registrationType(record.born_at, issued);
+    // Law Art. 38 and Prakas 3068 Praka 21.2: a reason, in writing or spoken. Art. 39 and Praka 21.3: also one adult witness.
+    if (type !== 'on_time' && (input.late_reason ?? '').length < 3) throw new HttpError(409, 'record the reason the birth was not registered within 30 days');
+    if (type === 'delayed' && ((input.witness_name ?? '').length < 2 || !input.witness_id_checked)) throw new HttpError(409, "record one adult witness and check the witness's identity document");
+
+    const facts = await recordFacts(db, record);
+    const basis = (input.paternity_basis ?? defaultPaternity(facts)) as ChecklistInput['paternity_basis'];
+    if (!paternityOptions(facts).includes(basis!)) throw new HttpError(409, 'this paternity document is not on file');
+    const rows = checklist({ ...facts, paternity_basis: basis }, type);
+    // Nothing missing blocks registration (Law Art. 25(4) and 25(5)), but the registrar must say they looked.
+    const open = rows.some((r) => r.status === 'review' || r.status === 'missing');
+    if (open && !input.documents_confirmed && !input.manual_id_check_confirmed) throw new HttpError(409, 'confirm that you reviewed the documents');
+    // TODO(legal-check): with "not recorded" the father's name is removed from the registration. Confirm that a name
+    // may not be recorded without one of the Praka 23 paternity documents.
 
     const seq = await db.query("SELECT nextval('certificate_seq') AS n");
-    const issued = new Date();
     const number = `DEMO-BC-${khDate(issued).slice(0, 4)}-${String(seq.rows[0].n).padStart(5, '0')}`;
     const qr = encodeCertificate({ no: number, name: record.baby_name, dob: khDate(record.born_at), commune: record.commune_code, issued: khDate(issued) }, deps.certificateKey);
     const updated = await db.query(
-      `UPDATE registrations SET status='registered', status_reason=NULL, certificate_number=$2, qr_payload=$3, registered_at=$4, registered_by=$5
+      `UPDATE registrations SET status='registered', status_reason=NULL, certificate_number=$2, qr_payload=$3, registered_at=$4, registered_by=$5,
+         paternity_basis=$6, father_name = CASE WHEN $6 = 'not_recorded' THEN NULL ELSE father_name END,
+         registration_type=$7, late_reason=$8, witness_name=$9
        WHERE birth_event_id=$1 AND status <> 'registered' RETURNING *`,
-      [record.birth_event_id, number, qr, issued.toISOString(), session.subject],
+      [record.birth_event_id, number, qr, issued.toISOString(), session.subject, basis, type,
+        type === 'on_time' ? null : input.late_reason, type === 'delayed' ? input.witness_name : null],
     );
     if (!updated.rows[0]) throw new HttpError(409, 'already registered');
+    // Registering with the photos still pending means the registrar accepted them.
+    await db.query("UPDATE document_uploads SET status='accepted', reviewed_at=now(), reviewed_by=$2 WHERE birth_event_id=$1 AND status='pending'", [record.birth_event_id, session.subject]);
     const nsaf = await notifyNsaf(updated.rows[0], `registry:${session.subject}`);
-    return { certificate_number: number, nsaf_notified: nsaf };
+    return { certificate_number: number, nsaf_notified: nsaf, registration_type: type, paternity_basis: basis };
+  });
+
+  app.get('/api/registry/records/:id/uploads/:upload', async (req, reply) => {
+    const session = await staff.require(req);
+    const { id, upload } = z.strictObject({ id: z.uuid(), upload: z.uuid() }).parse(req.params);
+    const { rows } = await db.query(
+      `SELECT u.mime, u.data, r.commune_code FROM document_uploads u JOIN registrations r USING (birth_event_id)
+       WHERE u.upload_id=$1 AND u.birth_event_id=$2`, [upload, id]);
+    if (!rows[0]) throw new HttpError(404, 'no such upload');
+    if (rows[0].commune_code !== session.scope) throw new HttpError(403, 'this record belongs to another commune');
+    await recordAccess(db, [id], { action: 'Looked at an uploaded document', actor: REGISTRAR, purpose: 'CIVIL_REGISTRATION' });
+    return reply.type(rows[0].mime).header('content-disposition', 'inline').send(rows[0].data);
+  });
+
+  app.post('/api/registry/records/:id/uploads/:upload/review', async (req) => {
+    const session = await staff.require(req);
+    const { id, upload } = z.strictObject({ id: z.uuid(), upload: z.uuid() }).parse(req.params);
+    const { decision } = z.strictObject({ decision: z.enum(['accept', 'reject']) }).parse(req.body);
+    const { rows } = await db.query('SELECT commune_code, status FROM registrations WHERE birth_event_id=$1', [id]);
+    if (!rows[0]) throw new HttpError(404, 'no such record');
+    if (rows[0].commune_code !== session.scope) throw new HttpError(403, 'this record belongs to another commune');
+    if (rows[0].status === 'registered') throw new HttpError(409, 'already registered');
+    const done = await db.query(
+      'UPDATE document_uploads SET status=$3, reviewed_at=now(), reviewed_by=$4 WHERE upload_id=$1 AND birth_event_id=$2 RETURNING upload_id',
+      [upload, id, decision === 'accept' ? 'accepted' : 'rejected', session.subject]);
+    if (!done.rows[0]) throw new HttpError(404, 'no such upload');
+    await refreshStatus(db, id);
+    return { ok: true };
   });
 
   app.post('/api/registry/records/:id/needs-documents', async (req) => {
@@ -273,8 +380,14 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
   app.get('/api/registry/parent/children', async (req) => {
     const session = await parents.require(req, 'parent');
     const { rows } = await db.query('SELECT * FROM registrations WHERE mother_national_id=$1 ORDER BY born_at DESC, baby_ref', [session.subject]);
+    const legal = await Promise.all(rows.map((r) => legalView(db, r)));
+    const uploads = await Promise.all(rows.map((r) => uploadList(r.birth_event_id)));
     return {
-      items: rows.map((r) => ({
+      items: rows.map((r, i) => ({
+        registration_type: legal[i].registration_type,
+        checklist: legal[i].checklist,
+        uploads: uploads[i],
+        tracking_number: r.tracking_number,
         id: r.birth_event_id,
         baby_ref: r.baby_ref,
         baby_name: r.baby_name,
@@ -315,8 +428,33 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
     const { record } = await ownChild(req);
     const { name } = z.strictObject({ name: z.string().trim().min(2).max(60).regex(/^[\p{L}\p{M}' .-]+$/u, 'letters only') }).parse(req.body);
     if (record.baby_name) throw new HttpError(409, 'the name is already recorded — ask the commune office to correct it');
-    const next = initialStatus({ baby_name: name, mother_id_verified: record.mother_id_verified, has_marriage_certificate: await hasMarriage(record.mother_national_id) });
-    await db.query('UPDATE registrations SET baby_name=$2, status=$3, status_reason=$4 WHERE birth_event_id=$1', [record.birth_event_id, name, next.status, next.reason]);
+    await db.query('UPDATE registrations SET baby_name=$2 WHERE birth_event_id=$1', [record.birth_event_id, name]);
+    await refreshStatus(db, record.birth_event_id);
+    return { ok: true };
+  });
+
+  // A photo of a paper document, only for a category the checklist marks as missing (⚠️). Everything else is already
+  // known to the system, so the parent is never asked for it.
+  app.post('/api/registry/parent/children/:id/uploads', { bodyLimit: 1_500_000, preHandler: limit(20) }, async (req) => {
+    const { record } = await ownChild(req);
+    const input = z.strictObject({
+      category: z.enum(CATEGORIES),
+      document_type: z.string().max(40),
+      image: z.string().max(1_400_000),
+    }).parse(req.body);
+    if (record.status === 'registered') throw new HttpError(409, 'already registered');
+    if (!ACCEPTED[input.category].includes(input.document_type)) throw new HttpError(400, 'this document is not accepted for this category');
+    const row = (await legalView(db, record)).checklist.find((r) => r.category === input.category);
+    if (row?.status !== 'missing') throw new HttpError(409, 'nothing is missing in this category');
+    const match = IMAGE.exec(input.image);
+    if (!match) throw new HttpError(400, 'send a JPEG, PNG or WebP photo');
+    const data = Buffer.from(match[2], 'base64');
+    if (data.length > MAX_UPLOAD) throw new HttpError(413, 'the photo is too large');
+    await db.query(
+      'INSERT INTO document_uploads (upload_id, birth_event_id, category, document_type, mime, data) VALUES ($1,$2,$3,$4,$5,$6)',
+      [randomUUID(), record.birth_event_id, input.category, input.document_type, match[1], data]);
+    await recordAccess(db, [record.birth_event_id], { action: 'Parent uploaded a document', actor: 'Parent', purpose: 'PARENT_SELF_SERVICE' });
+    await refreshStatus(db, record.birth_event_id);
     return { ok: true };
   });
 

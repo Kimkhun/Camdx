@@ -7,6 +7,7 @@ import {
   Alert,
   Button,
   CopyButton,
+  DocChecklist,
   Footer,
   Icon,
   Navbar,
@@ -18,7 +19,7 @@ import {
   useDemo,
   usePoll,
 } from '../lib/ui.tsx';
-import type { IconName } from '../lib/ui.tsx';
+import type { ChecklistRow, IconName } from '../lib/ui.tsx';
 
 const PACKAGE_TONE: Record<string, 'green' | 'amber' | 'gray' | 'red' | 'blue'> = {
   flagged: 'amber',
@@ -49,6 +50,8 @@ const DEMO_PARENTS: [string, TranslationKey][] = [
   ['000100001009', 'parent.demo2'],
   ['000100001014', 'parent.demo3'],
   ['000100001016', 'parent.demo4'],
+  ['000100001023', 'parent.demo5'],
+  ['000100001015', 'parent.demo6'],
 ];
 
 function Section({
@@ -181,6 +184,110 @@ function SignIn({ onDone }: { onDone: (s: { display_name: string; csrf: string }
   );
 }
 
+/** Shrinks a phone photo to at most 1200 px on its long side and re-encodes it as JPEG, so it fits the upload limit. */
+async function shrinkPhoto(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = url;
+    });
+    const scale = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.82);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function UploadForm({ child, row, csrf, onChange }: { child: any; row: ChecklistRow; csrf: string; onChange: () => void }) {
+  const { t } = useI18n();
+  const [type, setType] = useState(row.accepted[0] ?? '');
+  const [file, setFile] = useState<File | null>(null);
+  const { busy, error, run, setError } = useAction();
+  return (
+    <form
+      className="mt-2.5 space-y-2 border-t border-amber-200 pt-2.5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!file) return;
+        void run('upload', async () => {
+          let image: string;
+          try {
+            image = await shrinkPhoto(file);
+          } catch {
+            setError(t('pd.badPhoto'));
+            return;
+          }
+          await api(`/api/registry/parent/children/${child.id}/uploads`, { csrf, body: { category: row.category, document_type: type, image } });
+          onChange();
+        });
+      }}
+    >
+      <label className="label text-xs">
+        {t('pd.uploadType')}
+        <select className="field" value={type} onChange={(e) => setType(e.target.value)}>
+          {row.accepted.map((d) => (
+            <option key={d} value={d}>
+              {t(`doc.type.${d}` as TranslationKey)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="label text-xs">
+        {t('pd.choosePhoto')}
+        <input
+          className="field py-1.5"
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          capture="environment"
+          required
+          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+        />
+      </label>
+      {error && <Alert tone="red">{error}</Alert>}
+      <Button type="submit" icon="arrow" busy={busy === 'upload'} disabled={!file}>
+        {t('pd.upload')}
+      </Button>
+    </form>
+  );
+}
+
+function Documents({ child, csrf, onChange }: { child: any; csrf: string; onChange: () => void }) {
+  const { t } = useI18n();
+  const rows: ChecklistRow[] = child.checklist;
+  const allDone = rows.every((r) => r.status === 'verified' || r.status === 'not_required');
+  const anyMissing = rows.some((r) => r.status === 'missing');
+  return (
+    <Section title={t('pd.title')} icon="file">
+      {allDone ? (
+        <Alert tone="green">{t('pd.noneNeeded')}</Alert>
+      ) : (
+        <div className="space-y-3">
+          {anyMissing && <p className="text-sm text-[#4A5568]">{t('pd.someMissing')}</p>}
+          <DocChecklist
+            rows={rows}
+            extra={(row) => (
+              <>
+                {row.status === 'review' && <p className="mt-1 text-xs font-semibold text-sky-800">{t('pd.inReview')}</p>}
+                {row.status === 'missing' && (row.category === 'paternity' || row.category === 'father_identity') && (
+                  <p className="mt-1 text-xs text-[#596579]">{t('pd.paternityOptional')}</p>
+                )}
+                {row.status === 'missing' && <UploadForm child={child} row={row} csrf={csrf} onChange={onChange} />}
+              </>
+            )}
+          />
+        </div>
+      )}
+    </Section>
+  );
+}
+
 function Child({ child, csrf, onChange }: { child: any; csrf: string; onChange: () => void }) {
   const { t, label, formatDate, formatDateTime } = useI18n();
   const pack = usePoll<any>(() => api(`/api/registry/parent/children/${child.id}/family-package`), 8000, [child.id, child.status]);
@@ -279,9 +386,7 @@ function Child({ child, csrf, onChange }: { child: any; csrf: string; onChange: 
                 </Button>
               </form>
             ) : child.status === 'needs_documents' ? (
-              <Alert tone="amber">
-                {t('parent.needsDocs')}: {child.status_reason && label(child.status_reason)}
-              </Alert>
+              <Alert tone="amber">{t('parent.needsDocs')}</Alert>
             ) : (
               <Pill tone="blue">
                 <Icon name="clock" className="h-3.5 w-3.5" />
@@ -289,8 +394,15 @@ function Child({ child, csrf, onChange }: { child: any; csrf: string; onChange: 
               </Pill>
             )}
           </div>
+          {child.tracking_number && (
+            <p className="mt-3 text-xs text-[#596579]">
+              {t('pd.tracking')}: <span className="font-mono font-semibold text-[#2D3748]">{child.tracking_number}</span>
+            </p>
+          )}
         </Section>
       )}
+
+      {!cert && child.checklist && <Documents child={child} csrf={csrf} onChange={onChange} />}
 
       <Section title={t('parent.package')} icon="wallet">
         <Pill tone={payment ? PACKAGE_TONE[payment] : 'gray'}>

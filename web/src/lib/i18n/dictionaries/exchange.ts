@@ -1,5 +1,5 @@
 export const exchangeEn = {
-  'exchange.agency': 'CamDX Exchange',
+  'exchange.agency': 'CamDX-style exchange (simulated)',
   'exchange.title': 'Exchange Console',
   'exchange.subtitle': 'Who talked to whom, when and why — never what. Every message is signed, checked against the access policy and logged.',
   'exchange.fact1': 'You see message metadata only, never personal data',
@@ -99,7 +99,7 @@ export const exchangeEn = {
 } as const;
 
 export const exchangeKm: Record<keyof typeof exchangeEn, string> = {
-  'exchange.agency': 'CamDX Exchange',
+  'exchange.agency': 'ថ្នាលផ្លាស់ប្ដូរទិន្នន័យបែប CamDX (ក្លែងធ្វើ)',
   'exchange.title': 'ផ្ទាំងគ្រប់គ្រង',
   'exchange.subtitle': 'នរណាទាក់ទងទៅនរណា ពេលណា និងដើម្បីអ្វី — មិនមែនខ្លឹមសារទិន្នន័យទេ។ រាល់សារត្រូវបានចុះហត្ថលេខា ពិនិត្យគោលការណ៍ និងកត់ត្រាទុក។',
   'exchange.fact1': 'អ្នកឃើញតែទិន្នន័យមេតានៃសារប៉ុណ្ណោះ មិនឃើញទិន្នន័យផ្ទាល់ខ្លួនទេ',

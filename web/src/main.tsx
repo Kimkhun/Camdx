@@ -18,6 +18,7 @@ import Hospital from './pages/Hospital.tsx';
 import HowItWorks from './pages/HowItWorks.tsx';
 import Nsaf from './pages/Nsaf.tsx';
 import Parent from './pages/Parent.tsx';
+import Sources from './pages/Sources.tsx';
 import Verify from './pages/Verify.tsx';
 
 function AnimatedRoutes() {
@@ -33,6 +34,7 @@ function AnimatedRoutes() {
         <Route path="/verify" element={<Verify />} />
         <Route path="/how-it-works" element={<HowItWorks />} />
         <Route path="/faq" element={<Faq />} />
+        <Route path="/sources" element={<Sources />} />
         <Route path="/exchange" element={<Exchange />} />
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="*" element={<Home />} />

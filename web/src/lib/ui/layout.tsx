@@ -7,6 +7,36 @@ import { cx } from './cx.ts';
 import { AgencyCrest, ArchitectureCrest, FlagEn, FlagKm, Icon } from './icons.tsx';
 import type { AgencyKey, IconName } from './icons.tsx';
 
+/** Shown on every page: this is a prototype, not a government service. */
+export function PrototypeBanner() {
+  const { t } = useI18n();
+  return (
+    <div role="note" className="border-b border-amber-300 bg-amber-50 px-4 py-1.5 text-center text-xs font-semibold text-amber-900">
+      {t('banner.text')}
+      {' · '}
+      <Link to="/sources" className="underline underline-offset-2 hover:text-amber-700">
+        {t('banner.sources')}
+      </Link>
+    </div>
+  );
+}
+
+/** A small "Legal basis ⓘ" link to the source behind a rule. */
+export function LegalBasis({ refs, className }: { refs: { source: string; where: string }; className?: string }) {
+  const { t } = useI18n();
+  const ref = `${refs.where} (${refs.source})`;
+  return (
+    <Link
+      to={`/sources#${refs.source}`}
+      title={t('legal.basisTitle', { ref })}
+      aria-label={t('legal.basisTitle', { ref })}
+      className={cx('inline-flex shrink-0 items-center gap-0.5 text-[11px] font-semibold whitespace-nowrap text-primary-600 underline-offset-2 hover:underline', className)}
+    >
+      {t('legal.basis')} <span aria-hidden="true">ⓘ</span>
+    </Link>
+  );
+}
+
 export function BrandWordmark({ className }: { className?: string }) {
   const { t } = useI18n();
   return (
@@ -127,6 +157,7 @@ export function Navbar({ rightSlot }: { rightSlot?: ReactNode }) {
 
   return (
     <header className="sticky top-0 z-40">
+      <PrototypeBanner />
       <nav className="relative border-b border-[#E2E8F0] bg-white/95 shadow-2xs backdrop-blur-md" aria-label="Main navigation">
         <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3.5">
           <BrandLogo />
@@ -177,6 +208,9 @@ export function Navbar({ rightSlot }: { rightSlot?: ReactNode }) {
             <Link to="/faq" className={navLinkCls('/faq')}>
               {t('nav.faq')}
             </Link>
+            <Link to="/sources" className={navLinkCls('/sources')}>
+              {t('nav.sources')}
+            </Link>
           </div>
 
           <div className="ml-2 flex shrink-0 items-center gap-1.5 sm:gap-2 md:ml-4">
@@ -211,6 +245,12 @@ export function Navbar({ rightSlot }: { rightSlot?: ReactNode }) {
                     className="block px-4 py-2.5 text-base font-semibold text-[#4A5568] hover:bg-[#EDF2F7]"
                   >
                     {t('nav.faq')}
+                  </Link>
+                  <Link
+                    to="/sources"
+                    className="block px-4 py-2.5 text-base font-semibold text-[#4A5568] hover:bg-[#EDF2F7]"
+                  >
+                    {t('nav.sources')}
                   </Link>
                   {PORTAL_MENU.map((group) => (
                     <div key={group.groupKey} className="mt-1 border-t border-[#E2E8F0] pt-1">

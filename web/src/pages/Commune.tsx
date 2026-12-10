@@ -11,9 +11,11 @@ import {
   Checkbox,
   CopyButton,
   DatePicker,
+  DocChecklist,
   Empty,
   FilterBar,
   Icon,
+  LegalBasis,
   Pill,
   Qr,
   Select,
@@ -21,7 +23,8 @@ import {
   useAction,
   usePoll,
 } from '../lib/ui.tsx';
-import type { StaffSession, Tone } from '../lib/ui.tsx';
+import type { ChecklistRow, StaffSession, Tone } from '../lib/ui.tsx';
+import { LEGAL } from '../lib/legal.ts';
 
 type CommuneTab = 'births' | 'deaths';
 
@@ -46,31 +49,6 @@ const FieldPair = ({ label, children }: { label: string; children: ReactNode }) 
   </div>
 );
 
-function CheckChip({ ok, warn, children }: { ok: boolean; warn?: boolean; children: ReactNode }) {
-  return (
-    <div
-      className={cx(
-        'flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold',
-        ok
-          ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
-          : warn
-            ? 'border-amber-200 bg-amber-50/70 text-amber-900'
-            : 'border-red-200 bg-red-50/70 text-red-900',
-      )}
-    >
-      <span
-        className={cx(
-          'flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-white',
-          ok ? 'bg-emerald-600' : warn ? 'bg-amber-500' : 'bg-red-600',
-        )}
-      >
-        <Icon name={ok ? 'check' : warn ? 'info' : 'x'} className="h-2.5 w-2.5" />
-      </span>
-      <span className="min-w-0">{children}</span>
-    </div>
-  );
-}
-
 function StatusPill({ value, revoked }: { value: string; revoked?: boolean }) {
   const { t } = useI18n();
   if (revoked) return <Pill tone="red">{t('commune.statusRevoked')}</Pill>;
@@ -84,7 +62,10 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
   const [reason, setReason] = useState('');
   const [mode, setMode] = useState<'' | 'documents' | 'revoke'>('');
   const [documents, setDocuments] = useState(false);
-  const [manual, setManual] = useState(false);
+  const [paternity, setPaternity] = useState('');
+  const [lateReason, setLateReason] = useState('');
+  const [witness, setWitness] = useState('');
+  const [witnessChecked, setWitnessChecked] = useState(false);
   const [fix, setFix] = useState<null | { baby_name: string; baby_sex: string; date_of_birth: string; reason: string }>(null);
   const { busy, error, run, setError } = useAction();
 
@@ -93,7 +74,10 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
     setMode('');
     setFix(null);
     setDocuments(false);
-    setManual(false);
+    setPaternity('');
+    setLateReason('');
+    setWitness('');
+    setWitnessChecked(false);
     setError('');
   }, [id, setError]);
 
@@ -120,7 +104,26 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
     setReason(t(REASON_KEYS[m][0]));
   };
 
-  const blocked = !r.baby_name || (r.status === 'needs_documents' && !documents) || (!r.mother_id_verified && !manual);
+  const rows: ChecklistRow[] = r.checklist ?? [];
+  const type: 'on_time' | 'grace' | 'delayed' = r.registration_type ?? 'on_time';
+  const options: string[] = r.paternity_options ?? ['not_recorded'];
+  const basis = paternity && options.includes(paternity) ? paternity : (r.paternity_default ?? 'not_recorded');
+  // Mirrors the server: with "not recorded" or an acknowledgement before the registrar, the father's rows stop asking.
+  const skip = basis === 'not_recorded' || basis === 'acknowledgement' ? ['paternity', 'father_identity'] : ['paternity'];
+  const open = rows.some((row) => !skip.includes(row.category) && (row.status === 'review' || row.status === 'missing'));
+  const lateOk = type === 'on_time' || lateReason.trim().length >= 3;
+  const witnessOk = type !== 'delayed' || (witness.trim().length >= 2 && witnessChecked);
+  const blocked = !r.baby_name || (open && !documents) || !lateOk || !witnessOk;
+  const notice: [string, ReactNode][] = [
+    [t('reg.trackingNo'), r.tracking_number ? <span className="font-mono">{r.tracking_number}</span> : '—'],
+    [t('hn.placeType'), r.place_of_birth_type ? t(`hn.place.${r.place_of_birth_type}` as TranslationKey) : '—'],
+    [t('hn.birthType'), r.birth_type ? t(`hn.birth.${r.birth_type}` as TranslationKey) + (r.birth_type_other ? ` — ${r.birth_type_other}` : '') : '—'],
+    [t('hn.attendant'), r.attendant_type ? t(`hn.att.${r.attendant_type}` as TranslationKey) + (r.attendant_other ? ` — ${r.attendant_other}` : '') : '—'],
+    [t('hn.motherPhone'), r.mother_phone || '—'],
+    [t('hn.fatherPhone'), r.father_phone || '—'],
+    [t('reg.married'), r.parents_married == null ? '—' : r.parents_married ? t('hn.yes') : t('hn.no')],
+    [t('reg.ackAtFacility'), r.paternity_acknowledged ? t('hn.yes') : t('hn.no')],
+  ];
 
   return (
     <Card
@@ -135,17 +138,69 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
     >
       <div className="space-y-6">
         <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
-          <CheckChip ok={r.mother_id_verified}>
-            {r.mother_id_verified ? t('commune.checkMotherOk') : t('commune.checkMotherFail')}
-          </CheckChip>
-          <CheckChip ok>{t('commune.checkHospitalOk')}</CheckChip>
-          <CheckChip ok={r.has_marriage_certificate} warn>
-            {r.has_marriage_certificate ? t('commune.checkMarriageOk') : t('commune.checkMarriageMissing')}
-          </CheckChip>
-          <CheckChip ok={!!r.baby_name} warn>
-            {r.baby_name ? t('commune.checkBabyNamed') : t('commune.checkBabyUnnamed')}
-          </CheckChip>
+          <div className="rounded-lg border border-[#E2E8F0] bg-[#f8fafc] px-3.5 py-2.5 text-sm">
+            <p className="text-xs font-semibold text-[#596579]">{t('reg.typeTitle')}</p>
+            <p className="mt-0.5 font-semibold text-[#1d1d1f]">{t(`reg.type.${type}`)}</p>
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-[#4A5568]">
+              {t('reg.daysOld', { days: String(r.days_since_birth ?? '') })}
+              <LegalBasis refs={LEGAL.deadline} />
+            </p>
+          </div>
+          {r.ex_officio !== false && (
+            <div className="rounded-lg border border-[#E2E8F0] bg-[#f8fafc] px-3.5 py-2.5 text-sm">
+              <p className="font-semibold text-[#1d1d1f]">{t('reg.exOfficio')}</p>
+              <p className="mt-0.5 text-xs text-[#4A5568]">
+                {t('reg.exOfficioHint')} <LegalBasis refs={LEGAL.exOfficio} />
+              </p>
+            </div>
+          )}
         </div>
+
+        <Alert tone="blue">
+          <span className="flex flex-wrap items-center gap-x-2">
+            {t('reg.noRefusal')} <LegalBasis refs={LEGAL.noRefusal} />
+          </span>
+        </Alert>
+
+        <div>
+          <h3 className="mb-2 text-sm font-bold text-[#1d1d1f]">{t('reg.checklistTitle')}</h3>
+          <DocChecklist rows={rows} registered={r.status === 'registered'} />
+        </div>
+
+        {r.uploads?.length > 0 && (
+          <div>
+            <h3 className="mb-2 text-sm font-bold text-[#1d1d1f]">{t('reg.uploadsTitle')}</h3>
+            <ul className="space-y-2">
+              {r.uploads.map((u: any) => (
+                <li key={u.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-[#E2E8F0] px-3.5 py-2.5 text-sm">
+                  <a href={`/api/registry/records/${id}/uploads/${u.id}`} target="_blank" rel="noreferrer" className="shrink-0">
+                    <img
+                      src={`/api/registry/records/${id}/uploads/${u.id}`}
+                      alt={t('reg.viewPhoto')}
+                      className="h-14 w-14 rounded border border-[#E2E8F0] object-cover"
+                    />
+                  </a>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-[#1d1d1f]">
+                      {t(`doc.cat.${u.category}` as TranslationKey)} · {t(`doc.type.${u.document_type}` as TranslationKey)}
+                    </p>
+                    <p className="text-xs text-[#596579]">{t(`reg.upload.${u.status}` as TranslationKey)} · {formatDateTime(u.uploaded_at)}</p>
+                  </div>
+                  {u.status === 'pending' && r.status !== 'registered' && (
+                    <div className="flex gap-2">
+                      <Button variant="success" busy={busy === `accept-${u.id}`} onClick={() => post(`accept-${u.id}`, `uploads/${u.id}/review`, { decision: 'accept' })}>
+                        {t('reg.accept')}
+                      </Button>
+                      <Button variant="danger" busy={busy === `reject-${u.id}`} onClick={() => post(`reject-${u.id}`, `uploads/${u.id}/review`, { decision: 'reject' })}>
+                        {t('reg.reject')}
+                      </Button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {r.status_reason && r.status !== 'registered' && (
           <Alert tone="amber" title={t('commune.waitingDocsTitle')}>
@@ -175,26 +230,90 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
           <FieldPair label={t('commune.fieldAddress')}>
             {label(r.mother_address, r.mother_address_km)} <span className="font-mono text-xs text-[#596579]">({r.commune_code})</span>
           </FieldPair>
+          {r.place_of_birth && (
+            <FieldPair label={t('hn.placeOfBirth')}>{label(r.place_of_birth, r.place_of_birth_km)}</FieldPair>
+          )}
+          {r.paternity_basis && (
+            <FieldPair label={t('reg.paternityTitle')}>{t(`reg.paternity.${r.paternity_basis}` as TranslationKey)}</FieldPair>
+          )}
+          {r.late_reason && <FieldPair label={t('reg.lateReason')}>{label(r.late_reason)}</FieldPair>}
+          {r.witness_name && <FieldPair label={t('reg.witnessName')}>{r.witness_name}</FieldPair>}
         </dl>
+
+        <div>
+          <h3 className="mb-2 flex flex-wrap items-center gap-x-2 text-sm font-bold text-[#1d1d1f]">
+            {t('reg.noticeTitle')} <LegalBasis refs={LEGAL.noticeFields} />
+          </h3>
+          <dl className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-3 rounded-xl border border-[#E2E8F0] p-4 sm:grid-cols-2">
+            {notice.map(([k, v]) => (
+              <FieldPair key={k} label={k}>
+                {v}
+              </FieldPair>
+            ))}
+          </dl>
+        </div>
 
         {r.status !== 'registered' && (
           <div className="space-y-3 border-t border-[#E2E8F0] pt-5">
-            {r.status === 'needs_documents' && (
+            <div>
+              <p className="label flex flex-wrap items-center gap-x-2">
+                {t('reg.paternityTitle')} <LegalBasis refs={LEGAL.paternity} />
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-2">
+                {options.map((o) => (
+                  <label
+                    key={o}
+                    className={cx(
+                      'flex min-h-[40px] cursor-pointer items-center rounded-md border px-3 py-2 text-sm font-semibold transition',
+                      basis === o
+                        ? 'border-primary-500 bg-primary-50 text-primary-700 ring-1 ring-primary-500'
+                        : 'border-[#E2E8F0] text-[#4A5568] hover:border-primary-300',
+                    )}
+                  >
+                    <input type="radio" name="paternity" className="sr-only" checked={basis === o} onChange={() => setPaternity(o)} />
+                    {t(`reg.paternity.${o}` as TranslationKey)}
+                  </label>
+                ))}
+              </div>
+              <p className="mt-1 text-xs text-[#596579]">{t('reg.paternityNote')}</p>
+            </div>
+
+            {type !== 'on_time' && (
+              <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/50 p-3.5">
+                <p className="flex flex-wrap items-center gap-x-2 text-sm text-amber-900">
+                  {t(type === 'grace' ? 'reg.graceNeeds' : 'reg.delayedNeeds')} <LegalBasis refs={LEGAL.deadline} />
+                </p>
+                <label className="label">
+                  {t('reg.lateReason')}
+                  <input
+                    className="field"
+                    maxLength={300}
+                    value={lateReason}
+                    placeholder={t('reg.lateReasonDemo')}
+                    onChange={(e) => setLateReason(e.target.value)}
+                  />
+                </label>
+                {type === 'delayed' && (
+                  <>
+                    <label className="label">
+                      {t('reg.witnessName')}
+                      <input className="field" maxLength={60} value={witness} onChange={(e) => setWitness(e.target.value)} />
+                    </label>
+                    <Checkbox checked={witnessChecked} onChange={setWitnessChecked} className="items-center text-sm">
+                      {t('reg.witnessId')}
+                    </Checkbox>
+                  </>
+                )}
+              </div>
+            )}
+
+            {open && (
               <Checkbox
                 checked={documents}
                 onChange={setDocuments}
                 className="min-h-[44px] items-center rounded-lg border border-[#E2E8F0] px-3.5 py-2.5 text-sm"
               >
-                {t('commune.confirmDocs')}
-              </Checkbox>
-            )}
-            {!r.mother_id_verified && (
-              <Checkbox
-                checked={manual}
-                onChange={setManual}
-                className="min-h-[44px] items-center rounded-lg border border-[#E2E8F0] px-3.5 py-2.5 text-sm"
-              >
-                {t('commune.confirmManualId')}
+                {t('reg.confirmReviewed')}
               </Checkbox>
             )}
             {!r.baby_name && <p className="text-sm text-[#596579]">{t('commune.unlocksAfterName')}</p>}
@@ -207,8 +326,11 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
                 disabled={blocked}
                 onClick={() =>
                   post('approve', 'approve', {
-                    documents_confirmed: documents || undefined,
-                    manual_id_check_confirmed: manual || undefined,
+                    documents_confirmed: (open && documents) || undefined,
+                    paternity_basis: basis,
+                    late_reason: type === 'on_time' ? undefined : lateReason.trim(),
+                    witness_name: type === 'delayed' ? witness.trim() : undefined,
+                    witness_id_checked: type === 'delayed' ? witnessChecked : undefined,
                   })
                 }
               >

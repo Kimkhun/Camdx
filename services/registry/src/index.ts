@@ -6,8 +6,9 @@ import { loadGeo } from '../../../shared/src/geo.ts';
 import { HttpError, createApp, env, start } from '../../../shared/src/http.ts';
 import { ACCESS_SCHEMA, exchangeClient, loadMember, provider, recordAccess, resettable } from '../../../shared/src/member.ts';
 import { encodeCertificate } from '../../../shared/src/qr.ts';
+import { checklist, defaultPaternity, registrationType, workStatus } from '../../../shared/src/legal.ts';
 import { buildSeed, khDate } from '../../../shared/src/seed.ts';
-import { initialStatus, registryRoutes } from './routes.ts';
+import { recordFacts, registryRoutes } from './routes.ts';
 
 const NAME = 'registry';
 const db = await connectDb(NAME, `
@@ -26,6 +27,32 @@ const db = await connectDb(NAME, `
     certificate_number TEXT PRIMARY KEY, birth_event_id UUID NOT NULL, issued_at TIMESTAMPTZ, revoked_at TIMESTAMPTZ,
     revoke_reason TEXT, correction_reason TEXT NOT NULL, replaced_at TIMESTAMPTZ NOT NULL DEFAULT now());
   CREATE TABLE IF NOT EXISTS marriage_certificates (mother_national_id TEXT PRIMARY KEY);
+  -- Digital residence / family record book entries (mock). A family with a paper-only book is not here.
+  CREATE TABLE IF NOT EXISTS residence_records (mother_national_id TEXT PRIMARY KEY);
+  -- Photos a parent uploads for a document category marked missing. The registrar accepts or rejects each one.
+  CREATE TABLE IF NOT EXISTS document_uploads (
+    upload_id UUID PRIMARY KEY, birth_event_id UUID NOT NULL, category TEXT NOT NULL, document_type TEXT NOT NULL,
+    mime TEXT NOT NULL, data BYTEA NOT NULL, status TEXT NOT NULL DEFAULT 'pending', uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    reviewed_at TIMESTAMPTZ, reviewed_by TEXT);
+  -- Notice of live birth fields (Prakas 4772, Praka 4) and the registrar's decisions. ALTER for old volumes.
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS tracking_number TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS facility_type TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS place_of_birth_type TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS place_of_birth_other TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS place_village_code TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS birth_type TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS birth_type_other TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS attendant_type TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS attendant_other TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS mother_phone TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS father_phone TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS parents_married BOOLEAN;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS paternity_acknowledged BOOLEAN NOT NULL DEFAULT false;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS paternity_basis TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS registration_type TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS late_reason TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS witness_name TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS ex_officio BOOLEAN NOT NULL DEFAULT true;
   CREATE TABLE IF NOT EXISTS deaths (
     death_event_id UUID PRIMARY KEY, deceased_national_id TEXT NOT NULL, deceased_name TEXT NOT NULL, died_on DATE NOT NULL,
     commune_code TEXT NOT NULL, facility_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', registered_on DATE,
@@ -49,21 +76,35 @@ const address = (villageCode: string) => {
 async function seed() {
   const { families, births } = buildSeed(geo);
   await insertRows(db, 'marriage_certificates', families.filter((f) => f.married).map((f) => ({ mother_national_id: f.national_id })));
+  await insertRows(db, 'residence_records', families.filter((f) => f.residence === 'digital').map((f) => ({ mother_national_id: f.national_id })));
   await db.query("SELECT setval('certificate_seq', 100, false)");
   let number = 1;
   for (const b of births) {
     const f = b.family;
     const registered = b.state === 'registered';
     const certificate = registered ? `DEMO-BC-${khDate(b.registered_at!).slice(0, 4)}-${String(number++).padStart(5, '0')}` : null;
-    const state = registered ? { status: 'registered', reason: null } : initialStatus({ baby_name: b.baby_name, mother_id_verified: f.id_valid, has_marriage_certificate: f.married });
+    const facts = {
+      facility_notice: true, mother_id_verified: f.id_valid, father_name: f.father_name, marriage_record: f.married,
+      paternity_acknowledged: f.acknowledged, residence_record: f.residence === 'digital', paternity_basis: null, uploads: [],
+    };
+    const paternity = registered ? defaultPaternity(facts) : null;
+    const state = registered ? { status: 'registered', reason: null } : workStatus(b.baby_name, checklist(facts, registrationType(b.born_at)));
     await insertRows(db, 'registrations', [{
       birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, baby_name: b.baby_name, baby_sex: b.baby_sex, born_at: b.born_at,
       weight_grams: b.weight_grams, mother_national_id: f.national_id, mother_name: f.mother_name, mother_dob: f.id_valid ? f.mother_dob : null,
-      mother_id_verified: f.id_valid, mother_address: address(f.village.village_code), father_name: f.father_name,
+      mother_id_verified: f.id_valid, mother_address: address(f.village.village_code),
+      father_name: paternity === 'not_recorded' ? null : f.father_name,
       village_code: f.village.village_code, commune_code: f.village.commune_code, facility_code: b.facility.code, facility_name: b.facility.name,
       consent_given: true, status: state.status, status_reason: state.reason, certificate_number: certificate,
       qr_payload: certificate ? encodeCertificate({ no: certificate, name: b.baby_name!, dob: b.dob, commune: f.village.commune_code, issued: khDate(b.registered_at!) }, certificateKey) : null,
       registered_at: b.registered_at, registered_by: registered ? 'seed' : null, nsaf_notified: registered ? true : null, received_at: b.recorded_at,
+      tracking_number: b.tracking_number, facility_type: b.facility.type, place_of_birth_type: b.place_of_birth_type,
+      place_village_code: b.place_village_code, birth_type: b.birth_type, attendant_type: b.attendant_type,
+      mother_phone: f.mother_phone, father_phone: f.father_phone, parents_married: f.marriage !== 'none',
+      paternity_acknowledged: f.acknowledged, paternity_basis: paternity,
+      registration_type: registered ? registrationType(b.born_at, b.registered_at!) : null,
+      late_reason: registered && registrationType(b.born_at, b.registered_at!) !== 'on_time' ? 'Family lives far from the commune office' : null,
+      ex_officio: true,
     }]);
     await db.query('INSERT INTO access_log (birth_event_id, action, actor, purpose, accessed_at) VALUES ($1,$2,$3,$4,$5)',
       [b.birth_event_id, RECEIVED.action, RECEIVED.actor, 'CIVIL_REGISTRATION', b.recorded_at]);
@@ -86,6 +127,8 @@ registryRoutes(app, { db, geo, call: exchangeClient(member), certificateKey, cer
 const expose = provider(app, member);
 const name = z.string().max(60).nullable();
 
+const text = (max: number) => z.string().max(max).nullable().default(null);
+
 expose(
   'birth-notifications',
   z.strictObject({
@@ -93,14 +136,20 @@ expose(
     weight_grams: z.number().int(), mother_national_id: z.string().regex(/^\d{9,12}$/), mother_name: z.string().max(60),
     mother_dob: z.iso.date().nullable(), mother_id_verified: z.boolean(), father_name: name, village_code: z.string().max(40),
     facility_code: z.string().max(40), facility_name: z.string().max(100), consent_given: z.literal(true),
+    // Notice of live birth (Prakas 4772, Praka 4)
+    tracking_number: text(40), facility_type: text(20), place_of_birth_type: text(20), place_of_birth_other: text(60),
+    place_village_code: text(40), birth_type: text(20), birth_type_other: text(60), attendant_type: text(20), attendant_other: text(60),
+    mother_phone: text(20), father_phone: text(20),
+    parents_married: z.boolean().nullable().default(null), paternity_acknowledged: z.boolean().default(false),
   }),
   async (b, ctx) => {
     const village = geo.village(b.village_code);
     if (!village) throw new HttpError(400, 'unknown village code');
-    const married = (await db.query('SELECT 1 FROM marriage_certificates WHERE mother_national_id=$1', [b.mother_national_id])).rows.length > 0;
-    const state = initialStatus({ baby_name: b.baby_name, mother_id_verified: b.mother_id_verified, has_marriage_certificate: married });
-    // The commune code decides which registrar's inbox the record lands in.
-    await insertRows(db, 'registrations', [{ ...b, commune_code: village.commune_code, mother_address: address(b.village_code), status: state.status, status_reason: state.reason }]);
+    const record = { ...b, paternity_basis: null };
+    const state = workStatus(b.baby_name, checklist(await recordFacts(db, record), registrationType(b.born_at)));
+    // The commune code decides which registrar's inbox the record lands in. It arrives as a health facility's notification,
+    // so the registrar may register it ex officio (Law Art. 25(6); MoI guidance 2024).
+    await insertRows(db, 'registrations', [{ ...b, commune_code: village.commune_code, mother_address: address(b.village_code), status: state.status, status_reason: state.reason, ex_officio: true }]);
     await recordAccess(db, [b.birth_event_id], { ...RECEIVED, purpose: ctx.purpose });
     return { birth_event_id: b.birth_event_id, received: true };
   },
@@ -131,7 +180,7 @@ expose(
 );
 
 resettable(app, member, async () => {
-  await db.query('TRUNCATE registrations, certificate_history, marriage_certificates, deaths, parent_challenges, access_log');
+  await db.query('TRUNCATE registrations, certificate_history, marriage_certificates, residence_records, document_uploads, deaths, parent_challenges, access_log');
   await seed();
 });
 

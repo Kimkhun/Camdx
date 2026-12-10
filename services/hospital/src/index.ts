@@ -9,7 +9,7 @@ import { loadGeo } from '../../../shared/src/geo.ts';
 import { HttpError, createApp, env, limit, start, uuidParam } from '../../../shared/src/http.ts';
 import { ACCESS_SCHEMA, exchangeClient, exposeAccessLog, loadMember, provider, recordAccess, resettable } from '../../../shared/src/member.ts';
 import { maskId } from '../../../shared/src/mask.ts';
-import { buildSeed, khDate, newBabyRef } from '../../../shared/src/seed.ts';
+import { buildSeed, khDate, newBabyRef, newTrackingNumber } from '../../../shared/src/seed.ts';
 
 const NAME = 'hospital';
 const db = await connectDb(NAME, `
@@ -20,6 +20,20 @@ const db = await connectDb(NAME, `
     born_at TIMESTAMPTZ NOT NULL, weight_grams INT NOT NULL, mother_national_id TEXT NOT NULL, mother_name TEXT NOT NULL,
     mother_dob DATE, mother_id_verified BOOLEAN NOT NULL, father_name TEXT, village_code TEXT NOT NULL,
     consent_given BOOLEAN NOT NULL);
+  -- Notice of live birth fields (Inter-Ministerial Prakas 4772, Praka 4 and Annex 1). Added later, so ALTER for old volumes.
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS tracking_number TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS facility_type TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS place_of_birth_type TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS place_of_birth_other TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS place_village_code TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS birth_type TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS birth_type_other TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS attendant_type TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS attendant_other TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS mother_phone TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS father_phone TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS parents_married BOOLEAN;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS paternity_acknowledged BOOLEAN;
   CREATE TABLE IF NOT EXISTS deliveries (
     event_id UUID NOT NULL, agency TEXT NOT NULL, status TEXT NOT NULL, error TEXT, attempts INT NOT NULL DEFAULT 0,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (event_id, agency));
@@ -45,6 +59,10 @@ async function seed() {
     baby_name: b.baby_name, baby_sex: b.baby_sex, born_at: b.born_at, weight_grams: b.weight_grams,
     mother_national_id: b.family.national_id, mother_name: b.family.mother_name, mother_dob: b.family.id_valid ? b.family.mother_dob : null,
     mother_id_verified: b.family.id_valid, father_name: b.family.father_name, village_code: b.family.village.village_code, consent_given: true,
+    tracking_number: b.tracking_number, facility_type: b.facility.type, place_of_birth_type: b.place_of_birth_type,
+    place_village_code: b.place_village_code, birth_type: b.birth_type, attendant_type: b.attendant_type,
+    mother_phone: b.family.mother_phone, father_phone: b.family.father_phone, parents_married: b.family.marriage !== 'none',
+    paternity_acknowledged: b.family.acknowledged,
   })));
   await insertRows(db, 'deliveries', births.flatMap((b) => AGENCIES.map((agency) => ({ event_id: b.birth_event_id, agency, status: 'delivered', attempts: 1, updated_at: b.recorded_at }))));
   await insertRows(db, 'access_log', births.map((b) => ({ birth_event_id: b.birth_event_id, action: 'Recorded the birth', actor: 'Hospital (MoH)', purpose: 'CIVIL_REGISTRATION', accessed_at: b.recorded_at })));
@@ -69,6 +87,13 @@ function payloadFor(agency: Agency, b: any) {
           weight_grams: b.weight_grams, mother_national_id: b.mother_national_id, mother_name: b.mother_name, mother_dob: b.mother_dob,
           mother_id_verified: b.mother_id_verified, father_name: b.father_name, village_code: b.village_code,
           facility_code: b.facility_code, facility_name: facility(b.facility_code).name, consent_given: b.consent_given,
+          // Prakas 4772, Praka 4: the rest of the notice of live birth.
+          tracking_number: b.tracking_number, facility_type: b.facility_type, place_of_birth_type: b.place_of_birth_type,
+          place_of_birth_other: b.place_of_birth_other, place_village_code: b.place_village_code, birth_type: b.birth_type,
+          birth_type_other: b.birth_type_other, attendant_type: b.attendant_type, attendant_other: b.attendant_other,
+          mother_phone: b.mother_phone, father_phone: b.father_phone,
+          // Not on the notice: asked by this prototype so the registrar knows which paternity document to look for.
+          parents_married: b.parents_married, paternity_acknowledged: b.paternity_acknowledged,
         },
       };
     case 'nsaf':
@@ -132,8 +157,14 @@ const catchment = geo.villages
   }));
 
 app.get('/api/hospital/villages', async (req) => {
-  await auth.require(req);
-  return { source: geo.source, demo_communes: demoCommuneCodes, villages: catchment };
+  const session = await auth.require(req);
+  const f = facility(session.scope);
+  const place = geo.village(f.village_code);
+  return {
+    source: geo.source, demo_communes: demoCommuneCodes, villages: catchment,
+    // The facility block of the notice: type, code and location (Prakas 4772, Annex 1).
+    facility: { code: f.code, name: f.name, type: f.type, village_code: f.village_code, location: place && `${place.village_name}, ${place.commune_name}, ${place.district_name}, ${place.province_name}` },
+  };
 });
 
 // POST, not GET: a national ID never appears in a URL.
@@ -145,16 +176,32 @@ app.post('/api/hospital/verify-mother', { preHandler: limit(30) }, async (req) =
   return result.data;
 });
 
+const phone = z.string().trim().regex(/^\+?[\d ]{6,20}$/, 'phone number: digits only');
+const otherText = z.string().trim().min(2).max(60).nullable().default(null);
+
+// The notice of live birth (Inter-Ministerial Prakas 4772, Praka 4 and Annex 1), plus the mother's national ID,
+// marriage and acknowledgement questions, which this prototype adds.
 const birthBody = z.strictObject({
   submission_id: z.uuid(),
   mother_national_id: nationalId,
   mother_name: name,
+  mother_phone: phone.nullable().default(null),
   baby_sex: z.enum(['F', 'M']),
   born_at: z.iso.datetime(),
   weight_grams: z.number().int().min(300).max(7000),
   baby_name: name.nullable(),
   father_name: name.nullable(),
+  father_phone: phone.nullable().default(null),
   village_code: z.string().max(40),
+  place_of_birth_type: z.enum(['facility', 'home', 'other']).default('facility'),
+  place_of_birth_other: otherText,
+  place_village_code: z.string().max(40).nullable().default(null),
+  birth_type: z.enum(['single', 'twin', 'triplet', 'quadruplet', 'other']).default('single'),
+  birth_type_other: otherText,
+  attendant_type: z.enum(['surgeon', 'doctor', 'midwife', 'other']).default('midwife'),
+  attendant_other: otherText,
+  parents_married: z.boolean().nullable().default(null),
+  paternity_acknowledged: z.boolean().default(false),
   consent_given: z.literal(true, { error: 'the mother must be informed before sending' }),
 });
 
@@ -162,6 +209,14 @@ app.post('/api/hospital/births', async (req) => {
   const session = await auth.require(req);
   const input = birthBody.parse(req.body);
   if (!geo.village(input.village_code)) throw new HttpError(400, 'unknown village code');
+  if (input.place_of_birth_type === 'facility') input.place_village_code = facility(session.scope).village_code;
+  else if (!input.place_village_code || !geo.village(input.place_village_code)) throw new HttpError(400, 'choose the village where the birth took place');
+  if (input.place_of_birth_type === 'other' && !input.place_of_birth_other) throw new HttpError(400, 'describe the place of birth');
+  if (input.attendant_type === 'other' && !input.attendant_other) throw new HttpError(400, 'describe the birth attendant');
+  if (input.birth_type === 'other' && !input.birth_type_other) throw new HttpError(400, 'describe the type of birth');
+  if (input.paternity_acknowledged && (!input.father_name || input.parents_married !== false)) {
+    throw new HttpError(400, "an acknowledgement needs the father's name and parents who are not married");
+  }
   const age = Date.now() - new Date(input.born_at).getTime();
   if (age < -5 * 60_000 || age > 60 * 86_400_000) throw new HttpError(400, 'birth time must be within the last 60 days and not in the future');
 
@@ -181,6 +236,11 @@ app.post('/api/hospital/births', async (req) => {
       mother_national_id: input.mother_national_id, mother_name: verified ? check.data.full_name : input.mother_name,
       mother_dob: verified ? check.data.date_of_birth : null, mother_id_verified: verified, father_name: input.father_name,
       village_code: input.village_code, consent_given: input.consent_given,
+      tracking_number: newTrackingNumber(id, input.born_at), facility_type: facility(session.scope).type,
+      place_of_birth_type: input.place_of_birth_type, place_of_birth_other: input.place_of_birth_other, place_village_code: input.place_village_code,
+      birth_type: input.birth_type, birth_type_other: input.birth_type_other, attendant_type: input.attendant_type, attendant_other: input.attendant_other,
+      mother_phone: input.mother_phone, father_phone: input.father_name ? input.father_phone : null,
+      parents_married: input.parents_married, paternity_acknowledged: input.paternity_acknowledged,
     }]);
   }
   const { rows } = await db.query('SELECT * FROM births WHERE birth_event_id=$1', [id]);
@@ -188,6 +248,7 @@ app.post('/api/hospital/births', async (req) => {
   return {
     id,
     baby_ref: rows[0].baby_ref,
+    tracking_number: rows[0].tracking_number,
     mother_id_verified: rows[0].mother_id_verified,
     deliveries: (await deliveriesFor([id]))(id),
     fields_sent: fieldsSent(rows[0]),
@@ -206,7 +267,7 @@ app.get('/api/hospital/births', async (req) => {
   const status = await deliveriesFor(rows.map((r) => r.birth_event_id));
   return {
     items: rows.map((r) => ({
-      id: r.birth_event_id, baby_ref: r.baby_ref, baby_name: r.baby_name, baby_sex: r.baby_sex, born_at: r.born_at,
+      id: r.birth_event_id, baby_ref: r.baby_ref, tracking_number: r.tracking_number, baby_name: r.baby_name, baby_sex: r.baby_sex, born_at: r.born_at,
       mother_name: r.mother_name, mother_id_masked: maskId(r.mother_national_id), mother_id_verified: r.mother_id_verified,
       created_at: r.created_at, deliveries: status(r.birth_event_id),
     })),

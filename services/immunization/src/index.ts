@@ -26,7 +26,7 @@ const RECEIVED = { action: 'Received birth date to plan vaccines', actor: 'Immun
 
 async function seed() {
   const { facilities, births } = buildSeed(geo);
-  await insertRows(db, 'facilities', facilities);
+  await insertRows(db, 'facilities', facilities.map((f) => ({ code: f.code, name: f.name, province_code: f.province_code })));
   await insertRows(db, 'newborns', births.map((b) => ({
     birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, date_of_birth: b.dob, sex: b.baby_sex, facility_code: b.facility.code, received_at: b.recorded_at,
   })));

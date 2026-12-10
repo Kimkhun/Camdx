@@ -32,7 +32,13 @@ rules:
     purposes: [CIVIL_REGISTRATION]
     request_fields: [birth_event_id, baby_ref, baby_name, baby_sex, born_at, weight_grams,
                      mother_national_id, mother_name, mother_dob, mother_id_verified,
-                     father_name, village_code, facility_code, facility_name, consent_given]
+                     father_name, village_code, facility_code, facility_name, consent_given,
+                     # Notice of live birth (Inter-Ministerial Prakas 4772, Praka 4)
+                     tracking_number, facility_type, place_of_birth_type, place_of_birth_other,
+                     place_village_code, birth_type, birth_type_other, attendant_type, attendant_other,
+                     mother_phone, father_phone,
+                     # Asked by this prototype, not on the notice
+                     parents_married, paternity_acknowledged]
     response_fields: [birth_event_id, received]
 
   - client: hospital

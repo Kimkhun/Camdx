@@ -44,6 +44,8 @@ export const parentEn = {
   'parent.demo2': 'Pich Sovanna (registered)',
   'parent.demo3': 'Mao Sreyleak (no name yet)',
   'parent.demo4': 'Ung Theary (twins)',
+  'parent.demo5': 'Oeun Sreypich (paper family book)',
+  'parent.demo6': 'Chhim Davy (father not recorded)',
 } as const;
 
 export const parentKm: Record<keyof typeof parentEn, string> = {
@@ -92,4 +94,6 @@ export const parentKm: Record<keyof typeof parentEn, string> = {
   'parent.demo2': 'Pich Sovanna (បានចុះបញ្ជី)',
   'parent.demo3': 'Mao Sreyleak (មិនទាន់មានឈ្មោះ)',
   'parent.demo4': 'Ung Theary (កូនភ្លោះ)',
+  'parent.demo5': 'Oeun Sreypich (សៀវភៅគ្រួសារជាក្រដាស)',
+  'parent.demo6': 'Chhim Davy (មិនកត់ត្រាឪពុក)',
 };

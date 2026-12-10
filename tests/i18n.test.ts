@@ -34,7 +34,7 @@ test('every English key has a matching non-empty Khmer translation and vice vers
   assert.deepEqual(kmKeys, enKeys);
 
   // Brand names or universal abbreviations that stay Latin even in Khmer are explicitly listed
-  const latinAllowed = new Set(['common.brandName', 'common.brandSub', 'footer.contact', 'footer.archTitle2', 'exchange.agency']);
+  const latinAllowed = new Set(['common.brandName', 'common.brandSub', 'footer.contact']);
 
   for (const key of enKeys) {
     const enVal = DICTIONARIES.en[key as keyof typeof DICTIONARIES.en];
@@ -57,8 +57,10 @@ test('service text localizes known labels and keeps supplied names and unknown v
   assert.equal(serviceError('en', 'wrong or expired code', 401), 'wrong or expired code');
   assert.match(serviceError('km', 'wrong or expired code', 401), /លេខកូដ/);
   assert.match(serviceError('km', 'unexpected error', 502), /សូមព្យាយាម/);
-  assert.equal(DICTIONARIES.km['exchange.agency'], 'CamDX Exchange');
-  assert.equal(DICTIONARIES.km['footer.archTitle2'], 'CamDX Exchange');
+  // The exchange is a simulation, and says so in both languages.
+  assert.equal(DICTIONARIES.en['exchange.agency'], 'CamDX-style exchange (simulated)');
+  assert.equal(DICTIONARIES.en['footer.archTitle2'], 'CamDX-style exchange (simulated)');
+  assert.match(DICTIONARIES.km['exchange.agency'], /CamDX.*ក្លែងធ្វើ/);
 });
 
 test('date and time formatters render Asia/Phnom_Penh values for both en and km', () => {
