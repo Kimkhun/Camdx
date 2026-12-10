@@ -23,6 +23,44 @@ import type { AgencyKey, StaffSession } from '../lib/ui.tsx';
 
 type ExchangeNav = 'monitor' | 'audit' | 'policy';
 
+type Warmup = { state: 'waking' | 'ready' | 'partial' | 'failed'; ms?: number; down?: string[] };
+
+/**
+ * Wakes every agency system when the console opens (GET /api/gateway/warmup), so the first real exchange call of a demo
+ * does not land on a system that is still starting. Runs before sign-in too: it sends no data.
+ */
+function useWarmup(): [Warmup, () => void] {
+  const [warm, setWarm] = useState<Warmup>({ state: 'waking' });
+  const wake = useCallback(() => {
+    setWarm({ state: 'waking' });
+    api<{ ok: boolean; ms: number; services: { member: string; ok: boolean }[] }>('/api/gateway/warmup')
+      .then((r) => setWarm({ state: r.ok ? 'ready' : 'partial', ms: r.ms, down: r.services.filter((s) => !s.ok).map((s) => s.member) }))
+      .catch(() => setWarm({ state: 'failed' }));
+  }, []);
+  useEffect(wake, [wake]);
+  return [warm, wake];
+}
+
+function WarmupStrip({ warm, retry }: { warm: Warmup; retry: () => void }) {
+  const { t } = useI18n();
+  if (warm.state === 'waking') return <Alert tone="blue">{t('exchange.warmWaking')}</Alert>;
+  if (warm.state === 'ready') {
+    return (
+      <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+        <Icon name="check" className="h-3.5 w-3.5" /> {t('exchange.warmReady', { sec: ((warm.ms ?? 0) / 1000).toFixed(1) })}
+      </p>
+    );
+  }
+  return (
+    <Alert tone="amber">
+      {warm.state === 'partial' ? t('exchange.warmPartial', { systems: (warm.down ?? []).join(', ') }) : t('exchange.warmFailed')}{' '}
+      <button type="button" className="cursor-pointer font-semibold underline" onClick={retry}>
+        {t('exchange.warmRetry')}
+      </button>
+    </Alert>
+  );
+}
+
 type Entry = {
   seq: number;
   ts: string;
@@ -557,7 +595,11 @@ function Console({
   confirmReset,
   onCloseReset,
   onMeta,
+  warm,
+  rewarm,
 }: {
+  warm: Warmup;
+  rewarm: () => void;
   session: StaffSession;
   nav: ExchangeNav;
   onNavChange: (n: ExchangeNav) => void;
@@ -625,6 +667,7 @@ function Console({
         onCancel={onCloseReset}
       />
 
+      <WarmupStrip warm={warm} retry={rewarm} />
       {notice && <Alert tone="green">{notice}</Alert>}
       {(error || all.error) && <Alert tone="red">{error || all.error}</Alert>}
 
@@ -797,6 +840,7 @@ export default function Exchange() {
   const [nav, setNav] = useState<ExchangeNav>('monitor');
   const [confirmReset, setConfirmReset] = useState(false);
   const [meta, setMeta] = useState<{ total?: number; rules?: number }>({});
+  const [warm, rewarm] = useWarmup();
 
   useEffect(() => {
     document.title = `${t('exchange.title')} — ${t('exchange.agency')}`;
@@ -837,6 +881,8 @@ export default function Exchange() {
           confirmReset={confirmReset}
           onCloseReset={() => setConfirmReset(false)}
           onMeta={setMeta}
+          warm={warm}
+          rewarm={rewarm}
         />
       )}
     </AgencyShell>

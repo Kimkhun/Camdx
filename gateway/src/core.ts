@@ -19,6 +19,15 @@ export type GatewayDeps = {
   audit: (entry: AuditData) => Promise<unknown>;
 };
 
+/** How long the gateway waits for a provider. Shorter than a caller's own wait per try (15 s). */
+export const PROVIDER_TIMEOUT_MS = 12_000;
+
+/** True when the connection could not be opened at all, so the provider never saw the request. */
+export function connectionRefused(error: unknown): boolean {
+  const code = (error as { cause?: { code?: string } })?.cause?.code;
+  return code === 'ECONNREFUSED' || code === 'ECONNRESET' || code === 'EAI_AGAIN' || code === 'ENOTFOUND';
+}
+
 export function exchangeRoutes(app: FastifyInstance, deps: GatewayDeps): void {
   const nonces = new NonceStore();
   const perMember = rateLimiter(600);
@@ -78,23 +87,36 @@ export function exchangeRoutes(app: FastifyInstance, deps: GatewayDeps): void {
     if (!decision.allowed) return refuse(403, 'Server.ServerProxy.AccessDenied', decision.reason);
 
     // 3. Forward to the provider, signed by the gateway so the provider knows it came through here.
+    //    A connection that fails before anything was sent (the provider is still starting) is tried once more.
+    //    A slow answer is not: the provider may already be working on it, and the caller retries anyway.
     const internal = `/internal/${target.code}`;
-    const headers = signedHeaders(deps.privateKey, {
-      path: internal,
-      client: headerClient,
-      purpose: signature.parts.purpose,
-      requestedFields,
-      userId: signature.parts.userId,
-      messageId,
-      body: req.rawBody,
-    });
-    let response: Response;
+    let response: Response | undefined;
     let data: unknown;
-    try {
-      response = await fetch(deps.urls[target.provider] + internal, { method: 'POST', headers, body: req.rawBody, signal: AbortSignal.timeout(6000) });
-      data = await response.json();
-    } catch {
-      return refuse(502, 'Server.ServerProxy.NetworkError', `${target.provider} is unreachable`, 'ERROR');
+    let timedOut = false;
+    for (let attempt = 1; attempt <= 2 && !response; attempt++) {
+      const headers = signedHeaders(deps.privateKey, {
+        path: internal,
+        client: headerClient,
+        purpose: signature.parts.purpose,
+        requestedFields,
+        userId: signature.parts.userId,
+        messageId,
+        body: req.rawBody,
+      });
+      try {
+        const res = await fetch(deps.urls[target.provider] + internal, { method: 'POST', headers, body: req.rawBody, signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS) });
+        data = await res.json();
+        response = res;
+      } catch (error) {
+        timedOut = (error as Error)?.name === 'TimeoutError';
+        if (attempt === 2 || !connectionRefused(error)) break;
+        await new Promise((r) => setTimeout(r, 300));
+      }
+    }
+    if (!response) {
+      return timedOut
+        ? refuse(504, 'Server.ServerProxy.Timeout', `${target.provider} did not answer within ${PROVIDER_TIMEOUT_MS / 1000} s`, 'ERROR')
+        : refuse(502, 'Server.ServerProxy.NetworkError', `${target.provider} is unreachable`, 'ERROR');
     }
     if (!response.ok) return refuse(response.status, 'Server.ServerProxy.ServiceFailed', `${target.provider} returned ${response.status}`, 'ERROR');
 

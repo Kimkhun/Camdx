@@ -42,6 +42,12 @@ export const limit = (max: number) => {
   return async (req: FastifyRequest) => check(req.ip);
 };
 
+const healthChecks: (() => Promise<unknown>)[] = [];
+/** Adds something /health must reach before it says "ok" (connectDb adds the database). */
+export const addHealthCheck = (check: () => Promise<unknown>): void => {
+  healthChecks.push(check);
+};
+
 export function createApp(name: string): FastifyInstance {
   const app = Fastify({ logger: false, bodyLimit: 32 * 1024, trustProxy: true });
 
@@ -78,7 +84,15 @@ export function createApp(name: string): FastifyInstance {
     return reply.code(status).send({ error: status >= 500 ? 'internal error' : error.message });
   });
 
-  app.get('/health', async () => ({ ok: true }));
+  // Also used to wake a service up: it answers only once its database answers too.
+  app.get('/health', async (_req, reply) => {
+    try {
+      await Promise.all(healthChecks.map((check) => check()));
+      return { ok: true };
+    } catch {
+      return reply.code(503).send({ ok: false });
+    }
+  });
   return app;
 }
 

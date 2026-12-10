@@ -19,6 +19,8 @@ export type AgencyNavItem = {
   label: string;
   icon: IconName;
   count?: number;
+  /** The count is still loading: show a placeholder, never a misleading 0. */
+  loading?: boolean;
 };
 
 const SYSTEM_SWITCHER: { to: string; titleKey: TranslationKey; emblem: AgencyKey | 'exchange' }[] = [
@@ -265,7 +267,14 @@ export function AgencyShell({
                 </span>
                 <span className="truncate">{item.label}</span>
               </span>
-              {item.count !== undefined && (
+              {item.loading && (
+                <span
+                  role="status"
+                  aria-label={t('common.loading')}
+                  className={cx('h-4 w-7 animate-pulse rounded-full', active ? 'bg-white/30' : 'bg-[#e6ebf2]')}
+                />
+              )}
+              {!item.loading && item.count !== undefined && (
                 <span
                   className={cx(
                     'rounded-full px-2 py-0.5 text-xs font-bold tabular-nums',

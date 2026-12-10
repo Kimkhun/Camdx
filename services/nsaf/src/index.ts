@@ -1,11 +1,15 @@
 // NSAF Family Package (mock). Learns only that an eligible baby was born.
-// It never stores the mother's full ID, the IDPoor category, or anything medical.
+// It never stores the mother's full ID, the IDPoor category, or anything medical. The full ID arrives with the
+// hospital's notification only so NSAF can ask IDPoor; after that check NSAF keeps a masked ID (for staff to read)
+// and a salted hash (to match the same mother again), never the number itself.
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { AUTH_SCHEMA, seedAccounts, staffAuth } from '../../../shared/src/auth.ts';
 import { connectDb, insertRows } from '../../../shared/src/db.ts';
 import { loadGeo } from '../../../shared/src/geo.ts';
 import { HttpError, createApp, demoMode, env, start, uuidParam } from '../../../shared/src/http.ts';
 import { ACCESS_SCHEMA, exchangeClient, exposeAccessLog, gatewayOnly, loadMember, provider, recordAccess, resettable } from '../../../shared/src/member.ts';
+import { keyedHash } from '../../../shared/src/crypto.ts';
 import { maskId } from '../../../shared/src/mask.ts';
 import { signedHeaders } from '../../../shared/src/signature.ts';
 import { xroadServiceId } from '../../../shared/src/policy.ts';
@@ -19,11 +23,15 @@ const db = await connectDb(NAME, `
     birth_event_id UUID PRIMARY KEY, eligible BOOLEAN, baby_ref TEXT, date_of_birth DATE, commune_code TEXT,
     mother_id_masked TEXT, registered_on DATE, paid_at TIMESTAMPTZ, stopped_on DATE,
     received_at TIMESTAMPTZ NOT NULL DEFAULT now());
+  ALTER TABLE cases ADD COLUMN IF NOT EXISTS mother_id_hash TEXT;
   ${ACCESS_SCHEMA}
 `);
 const geo = loadGeo(env('DATA_DIR'), NAME);
 const member = loadMember(NAME);
 const call = exchangeClient(member);
+// The salt is secret to this deployment: NSAF_ID_SALT if set, otherwise derived from NSAF's own private key.
+const salt = process.env.NSAF_ID_SALT || createHash('sha256').update(member.privateKey.export({ format: 'der', type: 'pkcs8' })).digest('hex');
+const idHash = (nationalId: string) => keyedHash(salt, nationalId);
 const RECEIVED = { action: 'Checked Family Package eligibility', actor: 'NSAF' };
 
 async function seed() {
@@ -38,6 +46,7 @@ async function seed() {
       date_of_birth: eligible ? b.dob : null,
       commune_code: eligible ? b.family.village.commune_code : null,
       mother_id_masked: eligible ? maskId(b.family.national_id) : null,
+      mother_id_hash: eligible ? idHash(b.family.national_id) : null,
       registered_on: b.registered_at ? khDate(b.registered_at) : null,
       paid_at: b.paid ? b.registered_at : null,
       received_at: b.recorded_at,
@@ -111,10 +120,11 @@ expose(
       if (!check.ok) throw new HttpError(502, 'IDPoor check unavailable, please send again');
       const eligible = check.data.status === 'poor' || check.data.status === 'vulnerable';
       await db.query(
-        `INSERT INTO cases (birth_event_id, eligible, baby_ref, date_of_birth, commune_code, mother_id_masked) VALUES ($1,$2,$3,$4,$5,$6)
-         ON CONFLICT (birth_event_id) DO UPDATE SET eligible=$2, baby_ref=$3, date_of_birth=$4, commune_code=$5, mother_id_masked=$6`,
-        [b.birth_event_id, eligible, ...(eligible ? [b.baby_ref, b.baby_dob, b.commune_code, maskId(b.mother_national_id)] : [null, null, null, null])],
+        `INSERT INTO cases (birth_event_id, eligible, baby_ref, date_of_birth, commune_code, mother_id_masked, mother_id_hash) VALUES ($1,$2,$3,$4,$5,$6,$7)
+         ON CONFLICT (birth_event_id) DO UPDATE SET eligible=$2, baby_ref=$3, date_of_birth=$4, commune_code=$5, mother_id_masked=$6, mother_id_hash=$7`,
+        [b.birth_event_id, eligible, ...(eligible ? [b.baby_ref, b.baby_dob, b.commune_code, maskId(b.mother_national_id), idHash(b.mother_national_id)] : [null, null, null, null, null])],
       );
+      // From here on the full ID is not kept anywhere: not in the table, not in the log (log() redacts ID numbers).
     }
     await recordAccess(db, [b.birth_event_id], { ...RECEIVED, purpose: ctx.purpose });
     return { birth_event_id: b.birth_event_id, received: true };

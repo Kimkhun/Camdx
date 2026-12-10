@@ -11,6 +11,8 @@ export type ChecklistRow = {
   via: string | null;
   accepted: string[];
   legal: { source: string; where: string };
+  /** When a ✅ or 📷 row was met (source and time are shown together). */
+  at?: string | null;
 };
 
 const MARK: Record<DocStatus, string> = { verified: '✅', review: '📷', not_required: '➖', missing: '⚠️' };
@@ -36,7 +38,7 @@ export function DocChecklist({
   /** Extra content under a row, e.g. the parent's upload form for a missing category. */
   extra?: (row: ChecklistRow) => ReactNode;
 }) {
-  const { t } = useI18n();
+  const { t, formatDateTime } = useI18n();
   const tr = (key: string) => t(key as TranslationKey);
   return (
     <ul className="space-y-2">
@@ -53,7 +55,12 @@ export function DocChecklist({
               </p>
               <LegalBasis refs={row.legal} />
             </div>
-            {row.via && <p className="mt-1 text-xs text-[#4A5568]">{tr(`doc.via.${row.via}`)}</p>}
+            {row.via && (
+              <p className="mt-1 text-xs text-[#4A5568]">
+                {tr(`doc.via.${row.via}`)}
+                {row.at && <span className="text-[#596579]"> · {formatDateTime(row.at)}</span>}
+              </p>
+            )}
             {row.status === 'missing' && !registered && (
               <div className="mt-1.5 text-xs text-[#4A5568]">
                 <span className="font-semibold">{t('doc.anyOne')}</span>{' '}

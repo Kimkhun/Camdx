@@ -36,6 +36,7 @@ export const hospitalEn = {
   'hospital.babyNameHint': '(optional — parents can add it later)',
   'hospital.sex': 'Sex',
   'hospital.bornAt': 'Date and time of birth',
+  'hospital.cambodiaTime': 'Cambodia time',
   'hospital.weight': 'Weight',
   'hospital.grams': 'grams',
 
@@ -124,6 +125,7 @@ export const hospitalKm: Record<keyof typeof hospitalEn, string> = {
   'hospital.babyNameHint': '(ស្រេចចិត្ត — ឪពុកម្តាយអាចបន្ថែមពេលក្រោយ)',
   'hospital.sex': 'ភេទ',
   'hospital.bornAt': 'កាលបរិច្ឆេទ និងម៉ោងកំណើត',
+  'hospital.cambodiaTime': 'ម៉ោងកម្ពុជា',
   'hospital.weight': 'ទម្ងន់',
   'hospital.grams': 'ក្រាម',
 

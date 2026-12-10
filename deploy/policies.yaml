@@ -30,7 +30,8 @@ rules:
   - client: hospital
     service: registry/birth-notifications
     purposes: [CIVIL_REGISTRATION]
-    request_fields: [birth_event_id, baby_ref, baby_name, baby_sex, born_at, weight_grams,
+    # No weight: it stays on the hospital's notice. The live birth record (Prakas 3068, Praka 6) does not hold it.
+    request_fields: [birth_event_id, baby_ref, baby_name, baby_sex, born_at,
                      mother_national_id, mother_name, mother_dob, mother_id_verified,
                      father_name, village_code, facility_code, facility_name, consent_given,
                      # Notice of live birth (Inter-Ministerial Prakas 4772, Praka 4)

@@ -446,7 +446,6 @@ paths:
                 baby_name: {}
                 baby_sex: {}
                 born_at: {}
-                weight_grams: {}
                 mother_national_id: {}
                 mother_name: {}
                 mother_dob: {}
@@ -456,6 +455,19 @@ paths:
                 facility_code: {}
                 facility_name: {}
                 consent_given: {}
+                tracking_number: {}
+                facility_type: {}
+                place_of_birth_type: {}
+                place_of_birth_other: {}
+                place_village_code: {}
+                birth_type: {}
+                birth_type_other: {}
+                attendant_type: {}
+                attendant_other: {}
+                mother_phone: {}
+                father_phone: {}
+                parents_married: {}
+                paternity_acknowledged: {}
       responses:
         "200":
           description: Only the fields the policy allows

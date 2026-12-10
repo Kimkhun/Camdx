@@ -18,6 +18,11 @@ export const exchangeEn = {
   'exchange.resetConfirmBody': 'This restores all initial sample records and clears the audit log.',
   'exchange.resetConfirmAction': 'Reset data',
   'exchange.resetSuccess': 'Reset completed in {sec} s',
+  'exchange.warmWaking': 'Waking up all agency systems…',
+  'exchange.warmReady': 'All agency systems are awake ({sec} s)',
+  'exchange.warmPartial': 'Some systems did not answer yet: {systems}.',
+  'exchange.warmFailed': 'Could not reach the exchange to wake the systems.',
+  'exchange.warmRetry': 'Try again',
 
   'exchange.statMessages': 'Messages through the exchange',
   'exchange.statAllowed': 'Allowed by policy',
@@ -118,6 +123,11 @@ export const exchangeKm: Record<keyof typeof exchangeEn, string> = {
   'exchange.resetConfirmBody': 'សកម្មភាពនេះនឹងស្តារកំណត់ត្រាដើម និងសម្អាតកំណត់ហេតុសវនកម្ម។',
   'exchange.resetConfirmAction': 'កំណត់ឡើងវិញ',
   'exchange.resetSuccess': 'បានកំណត់ឡើងវិញក្នុង {sec} វិនាទី',
+  'exchange.warmWaking': 'កំពុងដាស់ប្រព័ន្ធស្ថាប័នទាំងអស់…',
+  'exchange.warmReady': 'ប្រព័ន្ធស្ថាប័នទាំងអស់រួចរាល់ ({sec} វិនាទី)',
+  'exchange.warmPartial': 'ប្រព័ន្ធខ្លះមិនទាន់ឆ្លើយតប៖ {systems}។',
+  'exchange.warmFailed': 'មិនអាចភ្ជាប់ទៅថ្នាលផ្លាស់ប្ដូរ ដើម្បីដាស់ប្រព័ន្ធបានទេ។',
+  'exchange.warmRetry': 'ព្យាយាមម្តងទៀត',
 
   'exchange.statMessages': 'សារឆ្លងកាត់ថ្នាលផ្លាស់ប្ដូរ',
   'exchange.statAllowed': 'អនុញ្ញាតដោយគោលការណ៍',

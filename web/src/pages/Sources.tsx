@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useI18n } from '../lib/i18n/index.tsx';
 import type { TranslationKey } from '../lib/i18n/index.tsx';
-import { SOURCES, SOURCES_INDEX } from '../lib/legal.ts';
+import { CAMDX_URL, SOURCES, SOURCES_INDEX } from '../lib/legal.ts';
 import { Alert, Card, PublicPage, cx } from '../lib/ui.tsx';
 
 export default function Sources() {
@@ -51,6 +51,12 @@ export default function Sources() {
         <a href={SOURCES_INDEX} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary-600 underline underline-offset-2">
           {t('sources.indexTitle')} ↗
         </a>
+      </p>
+      <p className="text-sm">
+        <a href={CAMDX_URL} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary-600 underline underline-offset-2">
+          {t('sources.camdxTitle')} ↗
+        </a>
+        <span className="block text-[#4A5568]">{t('sources.camdxNote')}</span>
       </p>
     </PublicPage>
   );

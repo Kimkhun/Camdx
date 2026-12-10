@@ -40,6 +40,10 @@ const REASON_KEYS: Record<'documents' | 'revoke', TranslationKey[]> = {
   revoke: ['commune.revokeReason1', 'commune.revokeReason2'],
 };
 
+const NATIONALITY = ['khmer', 'undetermined'] as const;
+type RecordFields = { mother_nationality: string; father_nationality: string; father_dob: string; mother_place_of_birth: string; father_place_of_birth: string };
+const emptyRecord = (): RecordFields => ({ mother_nationality: '', father_nationality: '', father_dob: '', mother_place_of_birth: '', father_place_of_birth: '' });
+
 const khDay = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Phnom_Penh' });
 
 const FieldPair = ({ label, children }: { label: string; children: ReactNode }) => (
@@ -66,6 +70,8 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
   const [lateReason, setLateReason] = useState('');
   const [witness, setWitness] = useState('');
   const [witnessChecked, setWitnessChecked] = useState(false);
+  // Live birth record fields (Prakas 3068, Praka 6) the notice does not carry. All optional.
+  const [record, setRecord] = useState<RecordFields>(emptyRecord);
   const [fix, setFix] = useState<null | { baby_name: string; baby_sex: string; date_of_birth: string; reason: string }>(null);
   const { busy, error, run, setError } = useAction();
 
@@ -78,6 +84,7 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
     setLateReason('');
     setWitness('');
     setWitnessChecked(false);
+    setRecord(emptyRecord());
     setError('');
   }, [id, setError]);
 
@@ -109,7 +116,12 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
   const options: string[] = r.paternity_options ?? ['not_recorded'];
   const basis = paternity && options.includes(paternity) ? paternity : (r.paternity_default ?? 'not_recorded');
   // Mirrors the server: with "not recorded" or an acknowledgement before the registrar, the father's rows stop asking.
-  const skip = basis === 'not_recorded' || basis === 'acknowledgement' ? ['paternity', 'father_identity'] : ['paternity'];
+  const skip = basis === 'not_recorded' || basis === 'acknowledged_before_registrar_with_mother_consent' ? ['paternity', 'father_identity'] : ['paternity'];
+  const fatherKept = basis !== 'not_recorded' && !!r.father_name;
+  const motherNationality = record.mother_nationality || r.mother_nationality_default || 'undetermined';
+  const fatherNationality = fatherKept ? record.father_nationality : '';
+  // Prakas 3068, Praka 28: Khmer if either parent is Khmer, otherwise undetermined.
+  const childNationality = motherNationality === 'khmer' || fatherNationality === 'khmer' ? 'khmer' : 'undetermined';
   const open = rows.some((row) => !skip.includes(row.category) && (row.status === 'review' || row.status === 'missing'));
   const lateOk = type === 'on_time' || lateReason.trim().length >= 3;
   const witnessOk = type !== 'delayed' || (witness.trim().length >= 2 && witnessChecked);
@@ -213,9 +225,7 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
             {r.baby_name ?? <span className="font-normal text-[#596579]">{t('commune.notNamedYet')}</span>}
           </FieldPair>
           <FieldPair label={t('commune.fieldSex')}>{r.baby_sex === 'F' ? t('sex.F') : t('sex.M')}</FieldPair>
-          <FieldPair label={t('commune.fieldDob')}>
-            {formatDateTime(r.born_at)} · {r.weight_grams} {t('hospital.grams')}
-          </FieldPair>
+          <FieldPair label={t('commune.fieldDob')}>{formatDateTime(r.born_at)}</FieldPair>
           <FieldPair label={t('commune.fieldPlace')}>{label(r.facility_name)}</FieldPair>
           <FieldPair label={t('commune.fieldMother')}>
             {r.mother_name}
@@ -238,6 +248,17 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
           )}
           {r.late_reason && <FieldPair label={t('reg.lateReason')}>{label(r.late_reason)}</FieldPair>}
           {r.witness_name && <FieldPair label={t('reg.witnessName')}>{r.witness_name}</FieldPair>}
+          {r.status === 'registered' && (
+            <>
+              <FieldPair label={t('rec.childNationality')}>{r.child_nationality ? t(`rec.nat.${r.child_nationality}` as TranslationKey) : '—'}</FieldPair>
+              <FieldPair label={t('rec.uic')}>{r.uic ? <span className="font-mono">{r.uic}</span> : '—'}</FieldPair>
+              <FieldPair label={t('rec.motherNationality')}>{r.mother_nationality ? t(`rec.nat.${r.mother_nationality}` as TranslationKey) : '—'}</FieldPair>
+              <FieldPair label={t('rec.fatherNationality')}>{r.father_nationality ? t(`rec.nat.${r.father_nationality}` as TranslationKey) : '—'}</FieldPair>
+              <FieldPair label={t('rec.motherPlace')}>{r.mother_place_of_birth || '—'}</FieldPair>
+              <FieldPair label={t('rec.fatherPlace')}>{r.father_place_of_birth || '—'}</FieldPair>
+              {r.father_dob && <FieldPair label={t('rec.fatherDob')}>{formatDate(r.father_dob)}</FieldPair>}
+            </>
+          )}
         </dl>
 
         <div>
@@ -307,6 +328,57 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
               </div>
             )}
 
+            <div className="space-y-3 rounded-lg border border-[#E2E8F0] p-3.5">
+              <p className="flex flex-wrap items-center gap-x-2 text-sm font-bold text-[#1d1d1f]">
+                {t('rec.title')} <LegalBasis refs={LEGAL.recordFields} />
+              </p>
+              <p className="text-xs text-[#596579]">{t('rec.optional')}</p>
+              <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="min-w-0 sm:col-span-2 rounded-md bg-[#f8fafc] px-3 py-2 text-sm">
+                  <span className="text-xs font-semibold text-[#596579]">{t('rec.childNationality')}</span>
+                  <p className="flex flex-wrap items-center gap-x-2 font-semibold text-[#1d1d1f]">
+                    {t(`rec.nat.${childNationality}` as TranslationKey)}
+                    <span className="text-xs font-normal text-[#4A5568]">{t('rec.childRule')}</span>
+                    <LegalBasis refs={LEGAL.nationalityField} />
+                  </p>
+                </div>
+                <div className="min-w-0">
+                  <span className="label">{t('rec.motherNationality')}</span>
+                  <Select
+                    value={motherNationality}
+                    onChange={(v) => setRecord({ ...record, mother_nationality: v })}
+                    options={NATIONALITY.map((n) => ({ value: n, label: t(`rec.nat.${n}` as TranslationKey) }))}
+                    ariaLabel={t('rec.motherNationality')}
+                  />
+                </div>
+                <label className="label min-w-0">
+                  {t('rec.motherPlace')}
+                  <input className="field" maxLength={100} value={record.mother_place_of_birth} onChange={(e) => setRecord({ ...record, mother_place_of_birth: e.target.value })} />
+                </label>
+                {fatherKept && (
+                  <>
+                    <div className="min-w-0">
+                      <span className="label">{t('rec.fatherNationality')}</span>
+                      <Select
+                        value={record.father_nationality}
+                        onChange={(v) => setRecord({ ...record, father_nationality: v })}
+                        options={[{ value: '', label: t('rec.notRecorded') }, ...NATIONALITY.map((n) => ({ value: n, label: t(`rec.nat.${n}` as TranslationKey) }))]}
+                        ariaLabel={t('rec.fatherNationality')}
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <span className="label">{t('rec.fatherDob')}</span>
+                      <DatePicker value={record.father_dob} onChange={(v) => setRecord({ ...record, father_dob: v })} ariaLabel={t('rec.fatherDob')} />
+                    </div>
+                    <label className="label min-w-0 sm:col-span-2">
+                      {t('rec.fatherPlace')}
+                      <input className="field" maxLength={100} value={record.father_place_of_birth} onChange={(e) => setRecord({ ...record, father_place_of_birth: e.target.value })} />
+                    </label>
+                  </>
+                )}
+              </div>
+            </div>
+
             {open && (
               <Checkbox
                 checked={documents}
@@ -331,10 +403,15 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
                     late_reason: type === 'on_time' ? undefined : lateReason.trim(),
                     witness_name: type === 'delayed' ? witness.trim() : undefined,
                     witness_id_checked: type === 'delayed' ? witnessChecked : undefined,
+                    mother_nationality: motherNationality,
+                    father_nationality: fatherKept ? record.father_nationality || null : undefined,
+                    father_dob: fatherKept ? record.father_dob || null : undefined,
+                    mother_place_of_birth: record.mother_place_of_birth.trim() || null,
+                    father_place_of_birth: fatherKept ? record.father_place_of_birth.trim() || null : undefined,
                   })
                 }
               >
-                {t('commune.approveBtn')}
+                {busy === 'approve' ? t('rec.uicRequesting') : t('commune.approveBtn')}
               </Button>
               <Button variant="secondary" icon="file" onClick={() => openMode('documents')}>
                 {t('commune.requestDocsBtn')}
@@ -453,6 +530,23 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
                     </div>
                   )}
                 </div>
+              )}
+
+              {r.uic_requested_at && (
+                <ol className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-[#f8fafc] px-3 py-2 text-xs text-[#4A5568]" aria-label={t('rec.uicSteps')}>
+                  <li>
+                    <span className="font-semibold">{t('rec.uicRequested')}</span> · {formatDateTime(r.uic_requested_at)}
+                  </li>
+                  <li aria-hidden="true">→</li>
+                  <li>
+                    <span className="font-semibold">{t('rec.uicReceived')}</span> <span className="font-mono">{r.uic}</span> · {formatDateTime(r.uic_received_at)}
+                  </li>
+                  <li aria-hidden="true">→</li>
+                  <li className="font-semibold text-emerald-700">{t('rec.uicRegistered')}</li>
+                  <li className="w-full">
+                    <LegalBasis refs={LEGAL.uic} /> <span className="ml-1">{t('rec.uicSimulated')}</span>
+                  </li>
+                </ol>
               )}
 
               {r.replaced_certificates?.length > 0 && (

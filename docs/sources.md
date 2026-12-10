@@ -31,17 +31,27 @@ Code: `shared/src/legal.ts` (server rules) and `web/src/lib/legal.ts` (the same 
 | The registrar *may* register ex officio (ដោយទន្ទានុសិទ្ធិ) from a competent institution's notification | Law Art. 25(6); MoI guidance 2024 §II.1 |
 | Birth proof: health facility notice, village chief letter, foreign birth evidence, or (grace and delayed only) child health card | Prakas 3068 Praka 21 |
 | Identity documents (mother, father) | Prakas 3068 Praka 22(a) |
-| Paternity: marriage certificate, voluntary acknowledgement document, acknowledgement before the registrar with the mother's consent, or court decision | Prakas 3068 Praka 23 |
+| Paternity: marriage certificate, voluntary acknowledgement document, acknowledgement before the registrar with the mother's consent, or court decision. Recorded as `marriage_certificate`, `voluntary_acknowledgement`, `acknowledged_before_registrar_with_mother_consent`, `court_decision`, or `not_recorded` | Prakas 3068 Praka 23; "not recorded" never blocks: Law Art. 25(4) |
 | Residence documents | Prakas 3068 Praka 24 |
 | Nationality documents | Prakas 3068 Praka 25(a), 28 |
 | Any **one** accepted document per category is enough | Wording of Praka 21–25 ("or") |
 | Hospital notice fields (facility type/code, place-of-birth type, child name, sex, weight, birth type, date and time, attendant, mother name/phone/residence, father name/phone) | Prakas 4772 Praka 4, Annex 1 |
 | Tracking number on each notice | Prakas 4772 Praka 6(2)(d), Annex 1 |
+| Live birth record fields: child's name, sex, nationality, date and place of birth, UIC; parents' names, nationality, date and place of birth | Prakas 3068 Praka 6 |
+| The commune registrar asks the district registrar for the child's UIC and registers only after receiving it | Prakas 3068 Praka 27(2) and 27(3) |
+| Child's nationality: "Khmer" if the father or mother is a Khmer citizen; otherwise "Undetermined". Parents' nationality from their nationality documents | Prakas 3068 Praka 28 |
 
 ## Things the prototype adds or simplifies (not from the sources)
 
-- Mother's national ID number, "Parents married? yes/no" and the hospital-side acknowledgement checkbox are **not**
-  Praka 4 notice fields. The form labels them "Not on the notice — asked by this prototype".
+- Mother's national ID number, "Parents married? yes/no/unknown" and the hospital-side acknowledgement checkbox are
+  **not** Praka 4 notice fields. The form labels them "Not on the notice — asked by this prototype".
+- Birth attendant types follow Annex 1 of Prakas 4772 exactly: surgeon, medical doctor, midwife, or other (specify).
+  "Nurse" is not a separate box on the official form; a nurse is entered as "Other".
+- The child's weight is on the notice (Praka 4) but not in the live birth record (Praka 6), so the hospital keeps it
+  and the registry is no longer sent it.
+- The district registrar's UIC step is **simulated** (a short pause), and UICs use a `DEMO-UIC-` prefix: the real
+  format is not modelled.
+- All times are stored in UTC and shown and entered in Cambodian time (ICT, UTC+7) whatever the browser's time zone.
 - Facility codes and tracking numbers use a `DEMO-` prefix; their real format is not modelled.
 - Foreign parents (Praka 22(b), 25(b)) and the informant rules (Praka 26) are not modelled.
 - A Khmer ID card checked with the (mock) national ID service counts for both mother identity and nationality.
@@ -58,4 +68,8 @@ Identification:
 4. **Father's name without a paternity document.** When the registrar picks "Not recorded", the app removes the
    father's name from the registration. Confirm that this is what the law expects.
 5. **Hospital-captured acknowledgement.** The app does not treat the facility checkbox as a "voluntary acknowledgement
-   document"; it shows 📷 *needs review* and the registrar records the acknowledgement with the mother's consent.
+   document"; it shows 📷 *needs review* and the registrar records the acknowledgement with the mother's consent
+   (`acknowledged_before_registrar_with_mother_consent`).
+6. **Parent whose nationality is not proven.** Praka 28(B) records "Undetermined" for foreign parents without
+   nationality documents. The app also suggests "Undetermined" for a parent with no nationality document at all
+   (`services/registry/src/routes.ts`, `legalView`); the registrar can change it.

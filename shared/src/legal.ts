@@ -15,8 +15,28 @@ export type Category = (typeof CATEGORIES)[number];
 /** ✅ verified · 📷 submitted, needs the registrar's review · ➖ not required · ⚠️ missing */
 export type DocStatus = 'verified' | 'review' | 'not_required' | 'missing';
 export type RegistrationType = 'on_time' | 'grace' | 'delayed';
-export type PaternityBasis = 'marriage_certificate' | 'acknowledgement' | 'court_decision' | 'not_recorded';
-export const PATERNITY_BASES: PaternityBasis[] = ['marriage_certificate', 'acknowledgement', 'court_decision', 'not_recorded'];
+/** ECR Praka 23: the four ways paternity is proven, plus "not recorded" (LAW Art. 25(4): never a reason to refuse). */
+export type PaternityBasis =
+  | 'marriage_certificate'
+  | 'voluntary_acknowledgement'
+  | 'acknowledged_before_registrar_with_mother_consent'
+  | 'court_decision'
+  | 'not_recorded';
+export const PATERNITY_BASES: PaternityBasis[] = [
+  'marriage_certificate', 'voluntary_acknowledgement', 'acknowledged_before_registrar_with_mother_consent', 'court_decision', 'not_recorded',
+];
+
+/** What the nationality field of the live birth record holds (ECR Praka 28). Foreign nationalities are not modelled. */
+export type Nationality = 'khmer' | 'undetermined';
+export const NATIONALITIES: Nationality[] = ['khmer', 'undetermined'];
+
+/**
+ * ECR Praka 28: the child is recorded as "Khmer" if the father or the mother is a Khmer citizen; otherwise (foreign
+ * parents, or a nationality that cannot be determined) as "Undetermined".
+ */
+export function childNationality(mother: Nationality | null, father: Nationality | null): Nationality {
+  return mother === 'khmer' || father === 'khmer' ? 'khmer' : 'undetermined';
+}
 
 /**
  * Accepted documents per category. Any ONE of them is enough ("or" in the Prakas).
@@ -49,6 +69,9 @@ export const LEGAL_BASIS = {
   minimumInfo: { source: 'law2023', where: 'Art. 25(2)' },
   noticeFields: { source: 'prakas4772', where: 'Praka 4, Annex 1' },
   trackingNumber: { source: 'prakas4772', where: 'Praka 6(2)(d), Annex 1' },
+  recordFields: { source: 'prakas3068', where: 'Praka 6' },
+  nationalityField: { source: 'prakas3068', where: 'Praka 28' },
+  uic: { source: 'prakas3068', where: 'Praka 27(2) and 27(3)' },
 } satisfies Record<string, LegalRef>;
 
 const DAY = 86_400_000;
@@ -107,7 +130,9 @@ export function defaultPaternity(r: ChecklistInput): PaternityBasis {
   const accepted = (type: string) => r.uploads.some((u) => u.category === 'paternity' && u.document_type === type && u.status !== 'rejected');
   if (accepted('marriage_certificate')) return 'marriage_certificate';
   if (accepted('court_decision')) return 'court_decision';
-  if (r.paternity_acknowledged || accepted('acknowledgement_document')) return 'acknowledgement';
+  if (accepted('acknowledgement_document')) return 'voluntary_acknowledgement';
+  // Named by both parents at the facility: the registrar records the acknowledgement with the mother's consent.
+  if (r.paternity_acknowledged) return 'acknowledged_before_registrar_with_mother_consent';
   return 'not_recorded';
 }
 
@@ -117,7 +142,8 @@ export function paternityOptions(r: ChecklistInput): PaternityBasis[] {
   const out: PaternityBasis[] = [];
   if (r.marriage_record || has('marriage_certificate')) out.push('marriage_certificate');
   // Praka 23: a voluntary acknowledgement document, or an acknowledgement before the registrar with the mother's consent.
-  if (r.father_name) out.push('acknowledgement');
+  if (has('acknowledgement_document')) out.push('voluntary_acknowledgement');
+  if (r.father_name) out.push('acknowledged_before_registrar_with_mother_consent');
   if (has('court_decision')) out.push('court_decision');
   out.push('not_recorded');
   return out;
@@ -157,7 +183,7 @@ export function checklist(r: ChecklistInput, type: RegistrationType): ChecklistR
   // TODO(legal-check): we treat the marriage record as identifying the husband. Confirm with GDI.
   else if (r.marriage_record) father = row('father_identity', 'verified', 'marriage_record');
   // The father acknowledges in person before the registrar, who sees his identity document then.
-  else if (r.paternity_basis === 'acknowledgement') father = row('father_identity', 'verified', 'shown_at_registrar');
+  else if (r.paternity_basis === 'acknowledged_before_registrar_with_mother_consent') father = row('father_identity', 'verified', 'shown_at_registrar');
   else father = byUpload('father_identity', () => (paternity.status === 'review'
     ? row('father_identity', 'review', 'shown_at_registrar')
     : row('father_identity', 'missing', null)));

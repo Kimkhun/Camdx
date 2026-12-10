@@ -34,20 +34,44 @@ export type CallResult = { ok: boolean; status: number; data: any; error?: strin
 
 export type CallOptions = { purpose: string; userId?: string; requestedFields?: string[] };
 
-/** Calls another agency's service. There is no other way to reach one: always through the gateway. */
-export function exchangeClient(member: Member) {
+/** Per try. Longer than the gateway's own wait for a provider (12 s), so the gateway answers first. */
+export const CALL_TIMEOUT_MS = 15_000;
+export const CALL_TRIES = 3;
+/** Waits between tries: 0.5 s, then 1.5 s. */
+export const CALL_BACKOFF_MS = [500, 1500];
+
+/**
+ * Worth trying again: no answer at all, the gateway could not reach the provider (502), or something was briefly
+ * unavailable (503, 504). Never a refusal (401, 403, 404, 409, 429): sending the same thing again would not change it.
+ */
+export const retryable = (status: number): boolean => status === 0 || status === 502 || status === 503 || status === 504;
+
+/**
+ * Calls another agency's service. There is no other way to reach one: always through the gateway.
+ * A service that has been idle can be slow to answer the first call, so a failed call is tried again, up to 3 times
+ * with a short wait in between. Each try is signed afresh (new message id, nonce and timestamp), so the gateway's
+ * replay check does not refuse it. Every receiving service treats a repeated event id as the same event.
+ */
+export function exchangeClient(member: Member, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))) {
   const gateway = env('GATEWAY_URL');
   return async function call(service: string, payload: object, options: CallOptions): Promise<CallResult> {
     const path = `/r1/${xroadServiceId(member.policy, service)}`;
     const body = JSON.stringify(payload);
-    const headers = signedHeaders(member.privateKey, { path, client: member.id, body, ...options });
-    try {
-      const res = await fetch(gateway + path, { method: 'POST', headers, body, signal: AbortSignal.timeout(8000) });
-      const data: any = await res.json().catch(() => ({}));
-      return { ok: res.ok, status: res.status, data, error: res.ok ? undefined : (data.message ?? `HTTP ${res.status}`) };
-    } catch {
-      return { ok: false, status: 0, data: null, error: 'exchange unreachable' };
+    let result: CallResult = { ok: false, status: 0, data: null, error: 'exchange unreachable' };
+    for (let attempt = 1; attempt <= CALL_TRIES; attempt++) {
+      const headers = signedHeaders(member.privateKey, { path, client: member.id, body, ...options });
+      try {
+        const res = await fetch(gateway + path, { method: 'POST', headers, body, signal: AbortSignal.timeout(CALL_TIMEOUT_MS) });
+        const data: any = await res.json().catch(() => ({}));
+        result = { ok: res.ok, status: res.status, data, error: res.ok ? undefined : (data.message ?? `HTTP ${res.status}`) };
+      } catch {
+        result = { ok: false, status: 0, data: null, error: 'exchange unreachable' };
+      }
+      if (result.ok || !retryable(result.status) || attempt === CALL_TRIES) break;
+      log(member.name, `${service} failed (${result.error}), try ${attempt + 1} of ${CALL_TRIES}`);
+      await sleep(CALL_BACKOFF_MS[attempt - 1] ?? 1500);
     }
+    return result;
   };
 }
 

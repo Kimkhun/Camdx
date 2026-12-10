@@ -1,4 +1,4 @@
-import { createHash, createPrivateKey, createPublicKey, randomBytes, scryptSync, sign, timingSafeEqual, verify } from 'node:crypto';
+import { createHash, createHmac, createPrivateKey, createPublicKey, randomBytes, scryptSync, sign, timingSafeEqual, verify } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,6 +14,12 @@ export function canonical(value: unknown): string {
 }
 
 export const sha256 = (data: string): string => createHash('sha256').update(data).digest('hex');
+
+/**
+ * Salted (keyed) hash of an identifier: the same ID always gives the same value, so records can be matched, but the ID
+ * cannot be read back from it, nor guessed by hashing all 12-digit numbers without the secret.
+ */
+export const keyedHash = (secret: Buffer | string, value: string): string => createHmac('sha256', secret).update(value).digest('hex');
 
 export const randomToken = (bytes = 32): string => randomBytes(bytes).toString('base64url');
 

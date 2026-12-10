@@ -6,9 +6,9 @@ import { loadGeo } from '../../../shared/src/geo.ts';
 import { HttpError, createApp, env, start } from '../../../shared/src/http.ts';
 import { ACCESS_SCHEMA, exchangeClient, loadMember, provider, recordAccess, resettable } from '../../../shared/src/member.ts';
 import { encodeCertificate } from '../../../shared/src/qr.ts';
-import { checklist, defaultPaternity, registrationType, workStatus } from '../../../shared/src/legal.ts';
+import { checklist, childNationality, defaultPaternity, registrationType, workStatus } from '../../../shared/src/legal.ts';
 import { buildSeed, khDate } from '../../../shared/src/seed.ts';
-import { recordFacts, registryRoutes } from './routes.ts';
+import { newUic, recordFacts, registryRoutes } from './routes.ts';
 
 const NAME = 'registry';
 const db = await connectDb(NAME, `
@@ -53,6 +53,20 @@ const db = await connectDb(NAME, `
   ALTER TABLE registrations ADD COLUMN IF NOT EXISTS late_reason TEXT;
   ALTER TABLE registrations ADD COLUMN IF NOT EXISTS witness_name TEXT;
   ALTER TABLE registrations ADD COLUMN IF NOT EXISTS ex_officio BOOLEAN NOT NULL DEFAULT true;
+  -- Live birth record fields (Prakas 3068, Praka 6) and the UIC step (Praka 27(2)-(3)).
+  -- Weight is on the hospital's notice only: the registry does not need it, so it no longer receives it.
+  ALTER TABLE registrations ALTER COLUMN weight_grams DROP NOT NULL;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS child_nationality TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS mother_nationality TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS father_nationality TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS father_dob DATE;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS mother_place_of_birth TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS father_place_of_birth TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS uic TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS uic_requested_at TIMESTAMPTZ;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS uic_received_at TIMESTAMPTZ;
+  -- Praka 23 has two kinds of acknowledgement; the old single value was the one made before the registrar.
+  UPDATE registrations SET paternity_basis='acknowledged_before_registrar_with_mother_consent' WHERE paternity_basis='acknowledgement';
   CREATE TABLE IF NOT EXISTS deaths (
     death_event_id UUID PRIMARY KEY, deceased_national_id TEXT NOT NULL, deceased_name TEXT NOT NULL, died_on DATE NOT NULL,
     commune_code TEXT NOT NULL, facility_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', registered_on DATE,
@@ -89,9 +103,13 @@ async function seed() {
     };
     const paternity = registered ? defaultPaternity(facts) : null;
     const state = registered ? { status: 'registered', reason: null } : workStatus(b.baby_name, checklist(facts, registrationType(b.born_at)));
+    // Praka 28: parents' nationality from their documents (a checked Khmer ID card), the child's from the parents'.
+    const motherNationality = f.id_valid ? 'khmer' : null;
+    const fatherNationality = registered && paternity !== 'not_recorded' && f.father_name ? 'khmer' : null;
+    const uicAt = registered ? new Date(new Date(b.registered_at!).getTime() - 90_000) : null;
     await insertRows(db, 'registrations', [{
       birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, baby_name: b.baby_name, baby_sex: b.baby_sex, born_at: b.born_at,
-      weight_grams: b.weight_grams, mother_national_id: f.national_id, mother_name: f.mother_name, mother_dob: f.id_valid ? f.mother_dob : null,
+      weight_grams: null, mother_national_id: f.national_id, mother_name: f.mother_name, mother_dob: f.id_valid ? f.mother_dob : null,
       mother_id_verified: f.id_valid, mother_address: address(f.village.village_code),
       father_name: paternity === 'not_recorded' ? null : f.father_name,
       village_code: f.village.village_code, commune_code: f.village.commune_code, facility_code: b.facility.code, facility_name: b.facility.name,
@@ -105,6 +123,12 @@ async function seed() {
       registration_type: registered ? registrationType(b.born_at, b.registered_at!) : null,
       late_reason: registered && registrationType(b.born_at, b.registered_at!) !== 'on_time' ? 'Family lives far from the commune office' : null,
       ex_officio: true,
+      mother_nationality: registered ? motherNationality ?? 'undetermined' : null,
+      father_nationality: fatherNationality,
+      child_nationality: registered ? childNationality(motherNationality, fatherNationality) : null,
+      uic: registered ? newUic(b.birth_event_id) : null,
+      uic_requested_at: uicAt,
+      uic_received_at: uicAt && new Date(uicAt.getTime() + 60_000),
     }]);
     await db.query('INSERT INTO access_log (birth_event_id, action, actor, purpose, accessed_at) VALUES ($1,$2,$3,$4,$5)',
       [b.birth_event_id, RECEIVED.action, RECEIVED.actor, 'CIVIL_REGISTRATION', b.recorded_at]);
@@ -133,7 +157,7 @@ expose(
   'birth-notifications',
   z.strictObject({
     birth_event_id: z.uuid(), baby_ref: z.string().max(20), baby_name: name, baby_sex: z.enum(['F', 'M']), born_at: z.iso.datetime(),
-    weight_grams: z.number().int(), mother_national_id: z.string().regex(/^\d{9,12}$/), mother_name: z.string().max(60),
+    mother_national_id: z.string().regex(/^\d{9,12}$/), mother_name: z.string().max(60),
     mother_dob: z.iso.date().nullable(), mother_id_verified: z.boolean(), father_name: name, village_code: z.string().max(40),
     facility_code: z.string().max(40), facility_name: z.string().max(100), consent_given: z.literal(true),
     // Notice of live birth (Prakas 4772, Praka 4)

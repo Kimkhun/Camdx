@@ -1,5 +1,5 @@
 import pg from 'pg';
-import { env } from './http.ts';
+import { addHealthCheck, env } from './http.ts';
 import { log } from './mask.ts';
 
 export type Db = {
@@ -22,6 +22,7 @@ export async function connectDb(name: string, schema: string): Promise<pg.Pool> 
   for (let attempt = 1; ; attempt++) {
     try {
       await pool.query(schema);
+      addHealthCheck(() => pool.query('SELECT 1'));
       return pool;
     } catch (error) {
       if (attempt >= 30) throw error;

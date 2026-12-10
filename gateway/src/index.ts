@@ -39,6 +39,32 @@ await seedAccounts(db, [{ username: 'admin.exchange', display_name: 'Exchange Ad
 const app = createApp(NAME);
 exchangeRoutes(app, { policy, privateKey, publicKeys: loadPublicKeys(env('PUBLIC_KEYS_DIR')), urls, audit });
 
+// ───────── Warm-up: wakes every agency system (and its database) before a demo ─────────
+// Public and harmless: it sends no data and returns only "ready" and a time per system. The exchange console calls it
+// when it opens, so the first real call does not land on a system that is still waking up.
+async function wake(member: string): Promise<{ member: string; ok: boolean; ms: number; tries: number }> {
+  const started = Date.now();
+  for (let tries = 1; tries <= 3; tries++) {
+    try {
+      const res = await fetch(`${urls[member]}/health`, { signal: AbortSignal.timeout(10_000) });
+      if (res.ok) return { member, ok: true, ms: Date.now() - started, tries };
+    } catch {
+      // not up yet
+    }
+    if (tries < 3) await new Promise((r) => setTimeout(r, tries * 500));
+  }
+  return { member, ok: false, ms: Date.now() - started, tries: 3 };
+}
+
+app.get('/api/gateway/warmup', { preHandler: limit(20) }, async () => {
+  const started = Date.now();
+  const [services] = await Promise.all([
+    Promise.all(Object.keys(urls).map(wake)),
+    db.query('SELECT 1 FROM audit_log LIMIT 1'),
+  ]);
+  return { ok: services.every((s) => s.ok), ms: Date.now() - started, services };
+});
+
 // ───────── Exchange admin console: metadata only, never payloads ─────────
 const auth = staffAuth(app, db, { prefix: '/api/gateway', role: 'exchange', kind: 'exchange' });
 
@@ -68,7 +94,7 @@ app.post('/api/gateway/verify-integrity', async (req) => {
 async function instruct(member: string, path: string, body: object) {
   const text = JSON.stringify(body);
   const headers = signedHeaders(privateKey, { path, client: 'KH-DEMO/GOV/EXCHANGE/gateway', body: text });
-  const res = await fetch(urls[member] + path, { method: 'POST', headers, body: text, signal: AbortSignal.timeout(8000) });
+  const res = await fetch(urls[member] + path, { method: 'POST', headers, body: text, signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw new HttpError(502, `${member} answered ${res.status}`);
   return res.json() as Promise<any>;
 }

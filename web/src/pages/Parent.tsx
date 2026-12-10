@@ -348,6 +348,8 @@ function Child({ child, csrf, onChange }: { child: any; csrf: string; onChange: 
                 [t('parent.issued'), formatDate(cert.issued_on)],
                 [t('parent.mother'), child.mother_name],
                 [t('parent.father'), child.father_name ?? '—'],
+                ...(child.uic ? [[t('rec.uic'), child.uic]] : []),
+                ...(child.child_nationality ? [[t('rec.childNationality'), t(`rec.nat.${child.child_nationality}` as TranslationKey)]] : []),
               ].map(([k, v]) => (
                 <div key={k} className="min-w-0">
                   <dt className="text-xs font-semibold text-[#596579] uppercase">{k}</dt>

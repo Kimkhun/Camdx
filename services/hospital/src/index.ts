@@ -83,8 +83,9 @@ function payloadFor(agency: Agency, b: any) {
         service: 'registry/birth-notifications',
         purpose: 'CIVIL_REGISTRATION',
         body: {
+          // No weight_grams: the registry does not need it. It stays in the hospital's own copy of the notice.
           birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, baby_name: b.baby_name, baby_sex: b.baby_sex, born_at,
-          weight_grams: b.weight_grams, mother_national_id: b.mother_national_id, mother_name: b.mother_name, mother_dob: b.mother_dob,
+          mother_national_id: b.mother_national_id, mother_name: b.mother_name, mother_dob: b.mother_dob,
           mother_id_verified: b.mother_id_verified, father_name: b.father_name, village_code: b.village_code,
           facility_code: b.facility_code, facility_name: facility(b.facility_code).name, consent_given: b.consent_given,
           // Prakas 4772, Praka 4: the rest of the notice of live birth.

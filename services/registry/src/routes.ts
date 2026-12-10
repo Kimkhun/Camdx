@@ -14,8 +14,8 @@ import { readAccessLog, recordAccess } from '../../../shared/src/member.ts';
 import type { CallOptions, CallResult } from '../../../shared/src/member.ts';
 import { maskId } from '../../../shared/src/mask.ts';
 import { decodeCertificate, encodeCertificate } from '../../../shared/src/qr.ts';
-import { ACCEPTED, CATEGORIES, PATERNITY_BASES, checklist, defaultPaternity, paternityOptions, registrationType, workStatus } from '../../../shared/src/legal.ts';
-import type { ChecklistInput, RegistrationType } from '../../../shared/src/legal.ts';
+import { ACCEPTED, CATEGORIES, NATIONALITIES, PATERNITY_BASES, checklist, childNationality, defaultPaternity, paternityOptions, registrationType, workStatus } from '../../../shared/src/legal.ts';
+import type { ChecklistInput, ChecklistRow, Nationality, RegistrationType } from '../../../shared/src/legal.ts';
 import { khDate } from '../../../shared/src/seed.ts';
 
 export type RegistryDeps = {
@@ -27,6 +27,8 @@ export type RegistryDeps = {
 };
 
 export const REGISTRAR = 'Commune registrar';
+/** How long the simulated district registrar takes to send back a UIC. */
+const UIC_DELAY_MS = 600;
 
 /** The facts the document checklist is worked out from (shared/src/legal.ts). */
 export async function recordFacts(db: Db, r: any): Promise<ChecklistInput> {
@@ -48,15 +50,63 @@ export async function recordFacts(db: Db, r: any): Promise<ChecklistInput> {
 
 const typeOf = (r: any): RegistrationType => r.registration_type ?? registrationType(r.born_at);
 
+/**
+ * Unique Identification Code of the person born (Prakas 3068, Praka 6). In the real process the commune registrar asks
+ * the district registrar for it and registers only after receiving it (Praka 27(2) and 27(3)). Here the district step is
+ * simulated and the code is clearly a demo value: its real format is not modelled.
+ */
+export const newUic = (birthEventId: string): string =>
+  `DEMO-UIC-${(BigInt(`0x${birthEventId.replace(/-/g, '').slice(0, 12)}`) % 10n ** 12n).toString().padStart(12, '0')}`;
+
+const iso = (v: Date | string | null | undefined): string | null => (v ? new Date(v).toISOString() : null);
+
+/** When a ✅ or 📷 row was met, so the registrar sees the source and the time together. */
+function rowTimes(r: any, rows: ChecklistRow[], uploads: { category: string; uploaded_at: Date; reviewed_at: Date | null }[]) {
+  return rows.map((row) => {
+    if (row.status !== 'verified' && row.status !== 'review') return { ...row, at: null };
+    const mine = uploads.filter((u) => u.category === row.category);
+    let at: string | null;
+    switch (row.via) {
+      // Both arrived with the hospital's notice: the ID was checked with the national ID service as the birth was sent.
+      case 'facility_notice':
+      case 'national_id_service':
+        at = iso(r.received_at);
+        break;
+      // Looked up in the registry's own records when the record is opened (or when it was registered).
+      case 'marriage_record':
+      case 'residence_record':
+        at = iso(r.registered_at ?? new Date());
+        break;
+      case 'upload_accepted':
+        at = iso(mine.map((u) => u.reviewed_at).filter(Boolean).sort().at(-1));
+        break;
+      case 'upload_pending':
+        at = iso(mine.map((u) => u.uploaded_at).sort().at(-1));
+        break;
+      default:
+        at = iso(r.registered_at);
+    }
+    return { ...row, at };
+  });
+}
+
 async function legalView(db: Db, r: any) {
   const facts = await recordFacts(db, r);
   const type = typeOf(r);
+  const uploads = (await db.query('SELECT category, uploaded_at, reviewed_at FROM document_uploads WHERE birth_event_id=$1', [r.birth_event_id])).rows;
+  const rows = checklist(facts, type);
+  // Praka 28: a parent's nationality is recorded from the documents attesting to it (Praka 25). A Khmer ID card checked
+  // with the national ID service, or an accepted nationality document, shows the mother is Khmer.
+  // TODO(legal-check): a parent with no nationality document is suggested as "Undetermined". Praka 28(B) says this for
+  // foreign parents without documents; confirm it also applies to a parent whose nationality is simply not proven.
+  const nationalityShown = rows.find((row) => row.category === 'nationality')?.status === 'verified';
   return {
     registration_type: type,
     days_since_birth: Math.floor(((r.registered_at ? new Date(r.registered_at) : new Date()).getTime() - new Date(r.born_at).getTime()) / 86_400_000),
-    checklist: checklist(facts, type),
+    checklist: rowTimes(r, rows, uploads),
     paternity_options: paternityOptions(facts),
     paternity_default: defaultPaternity(facts),
+    mother_nationality_default: (r.mother_nationality ?? (nationalityShown ? 'khmer' : 'undetermined')) as Nationality,
   };
 }
 
@@ -170,6 +220,12 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
       late_reason: z.string().trim().max(300).optional(),
       witness_name: z.string().trim().max(60).optional(),
       witness_id_checked: z.boolean().optional(),
+      // Live birth record (Prakas 3068, Praka 6). All optional: missing parent information never blocks (Law Art. 25(4)).
+      mother_nationality: z.enum(NATIONALITIES as [Nationality, ...Nationality[]]).optional(),
+      father_nationality: z.enum(NATIONALITIES as [Nationality, ...Nationality[]]).nullable().optional(),
+      father_dob: z.iso.date().nullable().optional(),
+      mother_place_of_birth: z.string().trim().max(100).nullable().optional(),
+      father_place_of_birth: z.string().trim().max(100).nullable().optional(),
     }).parse(req.body);
     if (record.status === 'registered') throw new HttpError(409, 'already registered');
     // Minimum information: name, sex, date and place of birth (Law Art. 25(2)). Sex, date and place come with the notice.
@@ -190,6 +246,22 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
     if (open && !input.documents_confirmed && !input.manual_id_check_confirmed) throw new HttpError(409, 'confirm that you reviewed the documents');
     // TODO(legal-check): with "not recorded" the father's name is removed from the registration. Confirm that a name
     // may not be recorded without one of the Praka 23 paternity documents.
+    const fatherKept = basis !== 'not_recorded';
+    if (fatherKept && input.father_dob && (input.father_dob > khDate(record.born_at) || input.father_dob < '1900-01-01')) {
+      throw new HttpError(400, "the father's date of birth must be before the child's");
+    }
+    const motherNationality: Nationality = input.mother_nationality ?? (await legalView(db, record)).mother_nationality_default;
+    const fatherNationality: Nationality | null = fatherKept ? (input.father_nationality ?? null) : null;
+    const child = childNationality(motherNationality, fatherNationality);
+
+    // Praka 27(2)-(3): the commune registrar asks the district registrar for the child's UIC, and registers only once
+    // it is received. Simulated here: the district answers after a short pause.
+    const uicRequested = new Date();
+    await recordAccess(db, [record.birth_event_id], { action: 'Asked the district registrar for a UIC (simulated)', actor: REGISTRAR, purpose: 'CIVIL_REGISTRATION' });
+    await new Promise((r) => setTimeout(r, UIC_DELAY_MS));
+    const uic = newUic(record.birth_event_id);
+    const uicReceived = new Date();
+    await recordAccess(db, [record.birth_event_id], { action: 'Received the UIC from the district registrar (simulated)', actor: 'District registrar (simulated)', purpose: 'CIVIL_REGISTRATION' });
 
     const seq = await db.query("SELECT nextval('certificate_seq') AS n");
     const number = `DEMO-BC-${khDate(issued).slice(0, 4)}-${String(seq.rows[0].n).padStart(5, '0')}`;
@@ -197,16 +269,24 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
     const updated = await db.query(
       `UPDATE registrations SET status='registered', status_reason=NULL, certificate_number=$2, qr_payload=$3, registered_at=$4, registered_by=$5,
          paternity_basis=$6, father_name = CASE WHEN $6 = 'not_recorded' THEN NULL ELSE father_name END,
-         registration_type=$7, late_reason=$8, witness_name=$9
+         registration_type=$7, late_reason=$8, witness_name=$9,
+         child_nationality=$10, mother_nationality=$11, father_nationality=$12, father_dob=$13,
+         mother_place_of_birth=$14, father_place_of_birth=$15, uic=$16, uic_requested_at=$17, uic_received_at=$18
        WHERE birth_event_id=$1 AND status <> 'registered' RETURNING *`,
       [record.birth_event_id, number, qr, issued.toISOString(), session.subject, basis, type,
-        type === 'on_time' ? null : input.late_reason, type === 'delayed' ? input.witness_name : null],
+        type === 'on_time' ? null : input.late_reason, type === 'delayed' ? input.witness_name : null,
+        child, motherNationality, fatherNationality, fatherKept ? (input.father_dob ?? null) : null,
+        input.mother_place_of_birth || null, fatherKept ? (input.father_place_of_birth || null) : null,
+        uic, uicRequested.toISOString(), uicReceived.toISOString()],
     );
     if (!updated.rows[0]) throw new HttpError(409, 'already registered');
     // Registering with the photos still pending means the registrar accepted them.
     await db.query("UPDATE document_uploads SET status='accepted', reviewed_at=now(), reviewed_by=$2 WHERE birth_event_id=$1 AND status='pending'", [record.birth_event_id, session.subject]);
     const nsaf = await notifyNsaf(updated.rows[0], `registry:${session.subject}`);
-    return { certificate_number: number, nsaf_notified: nsaf, registration_type: type, paternity_basis: basis };
+    return {
+      certificate_number: number, nsaf_notified: nsaf, registration_type: type, paternity_basis: basis,
+      child_nationality: child, uic, uic_requested_at: uicRequested.toISOString(), uic_received_at: uicReceived.toISOString(),
+    };
   });
 
   app.get('/api/registry/records/:id/uploads/:upload', async (req, reply) => {
@@ -400,6 +480,8 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
         father_name: r.father_name,
         status: r.status,
         status_reason: r.status_reason,
+        uic: r.uic,
+        child_nationality: r.child_nationality,
         certificate: r.status === 'registered'
           ? { number: r.certificate_number, issued_on: khDate(r.registered_at), qr: r.qr_payload, revoked: !!r.revoked_at }
           : null,

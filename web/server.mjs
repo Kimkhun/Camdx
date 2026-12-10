@@ -46,7 +46,8 @@ createServer((req, res) => {
     if (!target) return res.writeHead(404).end();
     const headers = { ...req.headers, 'x-forwarded-for': req.socket.remoteAddress ?? '' };
     delete headers.host;
-    const upstream = request(new URL(url.pathname + url.search, target), { method: req.method, headers, timeout: 20_000 }, (reply) => {
+    // 60 s: a hospital submission makes three exchange calls, each tried up to 3 times if a system is slow to wake.
+    const upstream = request(new URL(url.pathname + url.search, target), { method: req.method, headers, timeout: 60_000 }, (reply) => {
       res.writeHead(reply.statusCode ?? 502, { ...reply.headers, ...security });
       reply.pipe(res);
     });

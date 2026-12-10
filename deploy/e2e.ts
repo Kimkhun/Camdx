@@ -65,6 +65,8 @@ const reset = await admin.post('/api/gateway/demo/reset');
 section('Reset');
 check('demo reset succeeds', reset.status === 200, reset.data);
 check(`reset takes under 5 s (${reset.data.ms} ms)`, reset.data.ms < 5000);
+const warm = await new Client().get('/api/gateway/warmup');
+check('warm-up wakes all 6 agency systems (no sign-in needed)', warm.status === 200 && warm.data.ok && warm.data.services.length === 6, warm.data);
 
 const nurse = await new Client().login('/api/hospital', 'nurse.sophea');
 const registrar = await new Client().login('/api/registry/staff', 'registrar.a');
@@ -96,6 +98,7 @@ check('birth without consent is refused', noConsent.status === 400, noConsent.da
 const birth = await nurse.post('/api/hospital/births', submission);
 check('registry, NSAF and health all received it', birth.data.deliveries?.every((d: any) => d.status === 'delivered'), birth.data);
 check('the notice gets a tracking number', /^DEMO-LBN-\d{8}-/.test(birth.data.tracking_number ?? ''), birth.data.tracking_number);
+check('the registry was not sent the weight (it stays on the hospital notice)', !birth.data.fields_sent?.registry.includes('weight_grams') && birth.data.fields_sent?.registry.includes('tracking_number'), birth.data.fields_sent?.registry);
 check('health was sent no parent data', birth.data.fields_sent?.immunization.every((f: string) => !/mother|father|national/.test(f)), birth.data.fields_sent);
 const again = await nurse.post('/api/hospital/births', submission);
 check('double submit does not create a second birth', again.data.id === birth.data.id, again.data);
@@ -114,6 +117,10 @@ check('not in commune B inbox', !(await registrarB.get('/api/registry/records'))
 check('commune B gets 403 on the record', (await registrarB.get(`/api/registry/records/${id}`)).status === 403);
 const detail = await registrar.get(`/api/registry/records/${id}`);
 check('registrar sees the prefilled record', detail.data.mother_national_id === '000100004521' && detail.data.mother_id_verified && detail.data.status === 'new', detail.data);
+check('same instant of birth at the hospital and the registry (stored in UTC)', new Date(detail.data.born_at).getTime() === new Date(submission.born_at).getTime(), [detail.data.born_at, submission.born_at]);
+check('the registry record holds no weight', detail.data.weight_grams === null, detail.data.weight_grams);
+check('every ✅ row says when it was verified', detail.data.checklist.filter((x: any) => x.status === 'verified').every((x: any) => !!x.at), detail.data.checklist);
+check('mother shown as Khmer from her checked ID card (Praka 28)', detail.data.mother_nationality_default === 'khmer', detail.data.mother_nationality_default);
 const noCsrf = await new Client();
 noCsrf.cookie = registrar.cookie;
 check('approve without CSRF token is refused', (await noCsrf.post(`/api/registry/records/${id}/approve`)).status === 403);
@@ -124,6 +131,8 @@ check('NSAF cannot pay before registration', (await nsaf.post(`/api/nsaf/cases/$
 
 const approve = await registrar.post(`/api/registry/records/${id}/approve`, {});
 check('certificate issued and NSAF told', approve.data.certificate_number && approve.data.nsaf_notified, approve.data);
+check('a UIC was requested from the district and received before registering', /^DEMO-UIC-\d{12}$/.test(approve.data.uic ?? '') && approve.data.uic_requested_at <= approve.data.uic_received_at, approve.data);
+check('child recorded as Khmer (mother Khmer, Praka 28)', approve.data.child_nationality === 'khmer', approve.data.child_nationality);
 const after = await registrar.get(`/api/registry/records/${id}`);
 check('after approval the server masks the mother ID', !after.text.includes('000100004521') && after.data.mother_national_id === '•••• •••• 4521', after.data.mother_national_id);
 
@@ -201,6 +210,13 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 const married = await detailOf(byName('Khun Sovath'));
 check('married family: every row verified or not required', married.checklist.every((x: any) => x.status === 'verified' || x.status === 'not_required'), married.checklist);
 check('registered ex officio from the hospital notice', married.ex_officio === true);
+check("father's date of birth after the child's is refused", (await registrar.post(`/api/registry/records/${married.id}/approve`, { father_dob: '2099-01-01' })).status === 400);
+const marriedOk = await registrar.post(`/api/registry/records/${married.id}/approve`, {
+  father_nationality: 'khmer', father_dob: '1990-05-01', mother_place_of_birth: 'Takeo', father_place_of_birth: 'Kampot',
+});
+const marriedRec = await detailOf(married);
+check('live birth record keeps the Praka 6 fields', marriedOk.status === 200 && marriedRec.father_nationality === 'khmer' && marriedRec.father_dob === '1990-05-01'
+  && marriedRec.mother_place_of_birth === 'Takeo' && marriedRec.father_place_of_birth === 'Kampot' && marriedRec.child_nationality === 'khmer' && !!marriedRec.uic_received_at, marriedRec);
 
 // Unmarried, father not recorded: must not block registration (Law Art. 25(4)).
 const noFather = await detailOf(byName('Chhim Panha'));
@@ -211,7 +227,10 @@ check('...and it registers without any confirmation', noFatherOk.status === 200 
 // Unmarried, both parents acknowledged the father at the hospital: needs the registrar's review.
 const ack = await detailOf(byName('Chhoeun Sovanmony'));
 check('acknowledged at the hospital: paternity needs review', rowOf(ack, 'paternity')?.status === 'review', ack.checklist);
-check('acknowledgement is offered as a paternity basis', ack.paternity_options.includes('acknowledgement') && ack.paternity_default === 'acknowledgement', ack.paternity_options);
+check('acknowledgement before the registrar is offered and suggested', ack.paternity_options.includes('acknowledged_before_registrar_with_mother_consent') && ack.paternity_default === 'acknowledged_before_registrar_with_mother_consent', ack.paternity_options);
+const ackOk = await registrar.post(`/api/registry/records/${ack.id}/approve`, {});
+check('...the registrar records it with the mother’s consent and registers', ackOk.status === 200 && ackOk.data.paternity_basis === 'acknowledged_before_registrar_with_mother_consent', ackOk.data);
+check('the old single "acknowledgement" value is gone', (await registrar.post(`/api/registry/records/${byName('Sorn Reaksa').id}/approve`, { paternity_basis: 'acknowledgement' })).status === 400);
 
 // Traditional wedding, no marriage record: paternity missing, but it does not hold the record back.
 const traditional = await detailOf(byName('Sorn Reaksa'));
@@ -302,6 +321,9 @@ const cross = psql('hospital_user', 'HOSPITAL_DB_PASSWORD', 'registry_db', 'sele
 check('hospital DB user cannot open the registry database', !cross.ok && /permission denied/.test(cross.out), cross.out);
 const nsafCross = psql('nsaf_user', 'NSAF_DB_PASSWORD', 'idpoor_db', 'select 1');
 check('NSAF DB user cannot open the IDPoor database', !nsafCross.ok && /permission denied/.test(nsafCross.out), nsafCross.out);
+const nsafIds = psql('nsaf_user', 'NSAF_DB_PASSWORD', 'nsaf_db', "select count(*) filter (where row_to_json(c)::text ~ '(?<![0-9a-f-])[0-9]{9,12}(?![0-9a-f-])') || ',' || count(mother_id_hash) from cases c");
+const [fullIds, hashed] = nsafIds.out.trim().split(',').map(Number);
+check('NSAF stores no full national ID, only masked IDs and salted hashes', nsafIds.ok && fullIds === 0 && hashed > 0, nsafIds.out);
 const rewrite = psql('gateway_user', 'GATEWAY_DB_PASSWORD', 'gateway_db', 'delete from audit_log');
 check('gateway DB user cannot delete audit entries', !rewrite.ok && /permission denied/.test(rewrite.out), rewrite.out);
 const reach = compose(['exec', '-T', 'hospital', 'node', '-e', "fetch('http://registry:4002/health').then(()=>process.exit(0),()=>process.exit(1))"]);

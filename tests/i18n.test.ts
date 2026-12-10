@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createTranslator, formatDate, formatDateTime, formatTime, interpolate, resolveInitialLang } from '../web/src/lib/i18n/core.ts';
+import { createTranslator, formatDate, formatDateTime, formatTime, fromKhLocalInput, interpolate, resolveInitialLang, toKhLocalInput } from '../web/src/lib/i18n/core.ts';
 import { DICTIONARIES } from '../web/src/lib/i18n/dictionaries/index.ts';
 import { serviceError, serviceLabel } from '../web/src/lib/i18n/service-text.ts';
 
@@ -70,5 +70,16 @@ test('date and time formatters render Asia/Phnom_Penh values for both en and km'
   assert.equal(formatDate('2026-06-15', 'km'), '15 មិថុនា 2026');
   assert.equal(formatDate('2026-06-15T18:30:00Z', 'km'), '16 មិថុនា 2026');
   assert.ok(formatDateTime(iso, 'en').length > 0);
-  assert.equal(formatDateTime(iso, 'km'), '15 មិថុនា, 15:30');
+  assert.equal(formatDateTime(iso, 'km'), '15 មិថុនា, 15:30 ICT');
+  assert.match(formatDateTime(iso, 'en'), /15:30 ICT$/);
+});
+
+test('the birth time is entered and stored as Cambodian time, whatever the browser time zone', () => {
+  // QA case: a nurse types 16:07 in a browser set to UTC. It must be 16:07 ICT = 09:07 UTC, and show as 16:07 again.
+  const stored = fromKhLocalInput('2026-12-10T16:07');
+  assert.equal(stored, '2026-12-10T09:07:00.000Z');
+  assert.match(formatDateTime(stored, 'en'), /16:07 ICT$/);
+  assert.equal(toKhLocalInput(new Date('2026-12-10T09:07:00Z')), '2026-12-10T16:07');
+  // just after midnight in Cambodia is still the previous day in UTC
+  assert.equal(fromKhLocalInput('2026-12-11T00:30'), '2026-12-10T17:30:00.000Z');
 });

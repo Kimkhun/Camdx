@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ACCEPTED, checklist, defaultPaternity, paternityOptions, registrationType, workStatus } from '../shared/src/legal.ts';
+import { ACCEPTED, checklist, childNationality, defaultPaternity, paternityOptions, registrationType, workStatus } from '../shared/src/legal.ts';
 import type { ChecklistInput } from '../shared/src/legal.ts';
 
 const DAY = 86_400_000;
@@ -37,12 +37,16 @@ test('father not recorded: paternity and father identity are not required, and n
   assert.equal(workStatus('Baby', checklist(input, 'on_time')).status, 'new');
 });
 
-test('unmarried, acknowledged at the facility: the registrar reviews it; acknowledgement is the default', () => {
+test('unmarried, acknowledged at the facility: the registrar reviews it and records it with the mother’s consent', () => {
   const input = { ...married, marriage_record: false, paternity_acknowledged: true };
   const s = status(input);
   assert.equal(s.paternity, 'review');
   assert.equal(s.father_identity, 'review');
-  assert.equal(defaultPaternity(input), 'acknowledgement');
+  assert.equal(defaultPaternity(input), 'acknowledged_before_registrar_with_mother_consent');
+  // once the registrar records it, the father showed his identity document at the office
+  const decided = status({ ...input, paternity_basis: 'acknowledged_before_registrar_with_mother_consent' });
+  assert.equal(decided.paternity, 'verified');
+  assert.equal(decided.father_identity, 'verified');
   assert.equal(workStatus('Baby', checklist(input, 'on_time')).status, 'new');
 });
 
@@ -50,7 +54,7 @@ test('traditional wedding without a marriage record: paternity is missing but do
   const input = { ...married, marriage_record: false };
   assert.equal(status(input).paternity, 'missing');
   assert.equal(workStatus('Baby', checklist(input, 'on_time')).status, 'new');
-  assert.deepEqual(paternityOptions(input), ['acknowledgement', 'not_recorded']);
+  assert.deepEqual(paternityOptions(input), ['acknowledged_before_registrar_with_mother_consent', 'not_recorded']);
   // choosing "not recorded" clears both paternity rows
   const decided = status({ ...input, paternity_basis: 'not_recorded' });
   assert.equal(decided.paternity, 'not_required');
@@ -84,4 +88,18 @@ test('only a missing name holds a record back', () => {
 
 test('every row carries its legal basis', () => {
   for (const row of checklist(married, 'on_time')) assert.match(row.legal.where, /Praka \d+/);
+});
+
+test('an uploaded voluntary acknowledgement document is offered as its own paternity basis (Praka 23)', () => {
+  const input = { ...married, marriage_record: false, uploads: [{ category: 'paternity' as const, document_type: 'acknowledgement_document', status: 'pending' as const }] };
+  assert.equal(defaultPaternity(input), 'voluntary_acknowledgement');
+  assert.deepEqual(paternityOptions(input), ['voluntary_acknowledgement', 'acknowledged_before_registrar_with_mother_consent', 'not_recorded']);
+});
+
+test('child nationality: Khmer if either parent is Khmer, otherwise undetermined (Praka 28)', () => {
+  assert.equal(childNationality('khmer', 'khmer'), 'khmer');
+  assert.equal(childNationality('khmer', null), 'khmer');
+  assert.equal(childNationality('undetermined', 'khmer'), 'khmer');
+  assert.equal(childNationality('undetermined', 'undetermined'), 'undetermined');
+  assert.equal(childNationality(null, null), 'undetermined');
 });

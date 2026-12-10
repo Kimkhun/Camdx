@@ -66,6 +66,7 @@ function Schedule({
   return (
     <div className="space-y-4">
       {error && <Alert tone="red">{error}</Alert>}
+      <Alert tone="amber">{t('health.illustrative')}</Alert>
 
       <Card
         title={t('health.tableTitle')}

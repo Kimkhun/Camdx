@@ -64,6 +64,8 @@ export const SOURCES: Source[] = [
 ];
 
 export const SOURCES_INDEX = 'https://www.crvslaws.org/cambodia/laws';
+/** The real Cambodia Data Exchange. This prototype only imitates its style; it is not connected to it. */
+export const CAMDX_URL = 'https://www.camdx.gov.kh';
 
 /** The same references the server uses in shared/src/legal.ts, for rules the page states itself. */
 export const LEGAL = {
@@ -76,4 +78,7 @@ export const LEGAL = {
   noticeFields: { source: 'prakas4772', where: 'Praka 4, Annex 1' },
   trackingNumber: { source: 'prakas4772', where: 'Praka 6(2)(d), Annex 1' },
   villages: { source: 'dataef', where: 'Villages List 2025' },
+  recordFields: { source: 'prakas3068', where: 'Praka 6' },
+  nationalityField: { source: 'prakas3068', where: 'Praka 28' },
+  uic: { source: 'prakas3068', where: 'Praka 27(2) and 27(3)' },
 } satisfies Record<string, LegalRef>;

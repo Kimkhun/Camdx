@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { api } from '../lib/api.ts';
 import { useI18n } from '../lib/i18n/index.tsx';
+import { ZONE_LABEL, fromKhLocalInput, toKhLocalInput } from '../lib/i18n/core.ts';
 import type { TranslationKey } from '../lib/i18n/index.tsx';
 import { serviceError } from '../lib/i18n/service-text.ts';
 import {
@@ -75,10 +76,8 @@ function Deliveries({ items }: { items: Delivery[] }) {
   );
 }
 
-const localNow = () => {
-  const d = new Date(Date.now() - 25 * 60_000);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-};
+/** 25 minutes ago, in Cambodian time (the form is always filled in ICT, whatever the browser's time zone). */
+const localNow = () => toKhLocalInput(Date.now() - 25 * 60_000);
 
 // The notice of live birth (Inter-Ministerial Prakas 4772, Praka 4 and Annex 1), plus the mother's national ID and the
 // marriage / acknowledgement questions this prototype adds.
@@ -166,7 +165,6 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
   const [demoCommunes, setDemoCommunes] = useState<string[]>([]);
   const [facility, setFacility] = useState<Facility>();
   const [current, setCurrent] = useState<string>();
-  const next = useRef(0);
   const { busy, error, run } = useAction();
 
   useEffect(() => {
@@ -200,7 +198,6 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
       const inCommune = villages.filter((v) => v.commune_code === demoCommunes[m.commune]);
       setIdentity(undefined);
       setCurrent(m.id);
-      next.current = (DEMO_MOTHERS.indexOf(m) + 1) % DEMO_MOTHERS.length;
       setForm({
         ...emptyForm(),
         mother_national_id: m.id,
@@ -233,7 +230,7 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
         body: {
           ...form,
           submission_id: submission,
-          born_at: new Date(form.born_at).toISOString(),
+          born_at: fromKhLocalInput(form.born_at),
           weight_grams: Number(form.weight_grams),
           baby_name: form.baby_name.trim() || null,
           father_name: form.father_name.trim() || null,
@@ -250,12 +247,11 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
       setResult(data);
       setSubmission(newId());
       onSent();
-      if (demo.demo) fill(DEMO_MOTHERS[next.current]);
-      else {
-        setForm(emptyForm());
-        setIdentity(undefined);
-        setCurrent(undefined);
-      }
+      // Start the next birth from an empty form; the receipt stays on top. A demo mother is one tap away above the form.
+      setForm(emptyForm());
+      setIdentity(undefined);
+      setCurrent(undefined);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   };
 
@@ -540,7 +536,7 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                   name="married"
                   value={form.parents_married}
                   onChange={(v) => set({ parents_married: v, paternity_acknowledged: false })}
-                  options={[['yes', t('hn.yes')], ['no', t('hn.no')]]}
+                  options={[['yes', t('hn.yes')], ['no', t('hn.no')], ['unknown', t('hn.unknown')]]}
                 />
               </div>
               {form.parents_married === 'no' && (
@@ -595,7 +591,9 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                 </div>
               </div>
               <div className="min-w-0">
-                <span className="label">{t('hospital.bornAt')}</span>
+                <span className="label">
+                  {t('hospital.bornAt')} <span className="hint">· {ZONE_LABEL} ({t('hospital.cambodiaTime')})</span>
+                </span>
                 <DateTimePicker
                   required
                   value={form.born_at}
@@ -911,11 +909,11 @@ function Workspace({
 }: {
   session: StaffSession;
   tab: HospitalTab;
-  onCount: (n: number) => void;
+  onCount: (n: number | undefined) => void;
 }) {
-  const [version, setVersion] = useState(0);
-  const births = usePoll<any>(() => api('/api/hospital/births'), 2500, [version]);
-  const count = births.data?.items?.length ?? 0;
+  const births = usePoll<any>(() => api('/api/hospital/births'), 2500);
+  // Unknown until the first answer arrives: the tab shows "loading", never a false 0.
+  const count: number | undefined = births.data?.items?.length;
 
   useEffect(() => {
     onCount(count);
@@ -923,7 +921,8 @@ function Workspace({
 
   if (tab === 'sent') return <Births session={session} data={births.data} error={births.error} refresh={births.refresh} />;
   if (tab === 'death') return <Death session={session} />;
-  return <NewBirth session={session} onSent={() => setVersion((v) => v + 1)} />;
+  // Refresh in place after a send: the old count stays until the new one arrives.
+  return <NewBirth session={session} onSent={() => void births.refresh()} />;
 }
 
 export default function Hospital() {
@@ -947,7 +946,7 @@ export default function Hospital() {
       ]}
       navItems={[
         { id: 'birth', label: t('hospital.tabBirth'), icon: 'baby' },
-        { id: 'sent', label: t('hospital.tabSent'), icon: 'file', count: sentCount },
+        { id: 'sent', label: t('hospital.tabSent'), icon: 'file', count: sentCount, loading: sentCount === undefined },
         { id: 'death', label: t('hospital.tabDeath'), icon: 'alert' },
       ]}
       activeNav={tab}
