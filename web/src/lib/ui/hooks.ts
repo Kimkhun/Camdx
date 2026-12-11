@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError } from '../api.ts';
 import { useI18n } from '../i18n/index.tsx';
 import { serviceError } from '../i18n/service-text.ts';
@@ -79,4 +79,22 @@ export function useAction() {
     [],
   );
   return { busy, error: errorText(error, lang), run, setError };
+}
+
+/** Jumps immediately to the top of the window. */
+export function scrollToTopInstant() {
+  window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+}
+
+/** Scrolls to the top when `value` changes (optionally gated by `shouldScroll(prev, next)`). */
+export function useScrollToTopOnChange<T>(value: T, shouldScroll: (prev: T, next: T) => boolean = (prev, next) => prev !== next) {
+  const prevRef = useRef(value);
+  const checkRef = useRef(shouldScroll);
+  checkRef.current = shouldScroll;
+  useLayoutEffect(() => {
+    if (checkRef.current(prevRef.current, value)) {
+      scrollToTopInstant();
+    }
+    prevRef.current = value;
+  }, [value]);
 }

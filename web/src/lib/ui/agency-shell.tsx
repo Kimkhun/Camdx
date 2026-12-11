@@ -5,7 +5,7 @@ import { api } from '../api.ts';
 import { useI18n } from '../i18n/index.tsx';
 import type { TranslationKey } from '../i18n/index.tsx';
 import { cx } from './cx.ts';
-import { useAction, useDemo } from './hooks.ts';
+import { useAction, useDemo, useScrollToTopOnChange } from './hooks.ts';
 import { AgencyCrest, ArchitectureCrest, Icon } from './icons.tsx';
 import type { AgencyKey, IconName } from './icons.tsx';
 import { LanguageSwitcher, PrototypeBanner } from './layout.tsx';
@@ -104,6 +104,9 @@ export function AgencyShell({
   useEffect(() => {
     document.title = systemName;
   }, [systemName]);
+
+  useScrollToTopOnChange(activeNav);
+  useScrollToTopOnChange(Boolean(session), (wasSignedIn, isSignedIn) => !wasSignedIn && isSignedIn);
 
   useEffect(() => {
     if (!switcherOpen) return;

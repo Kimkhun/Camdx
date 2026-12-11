@@ -18,6 +18,7 @@ import {
   useAction,
   useDemo,
   usePoll,
+  useScrollToTopOnChange,
 } from '../lib/ui.tsx';
 import type { ChecklistRow, IconName } from '../lib/ui.tsx';
 
@@ -505,6 +506,8 @@ export default function Parent() {
   useEffect(() => {
     document.title = t('parent.pageTitle');
   }, [t]);
+
+  useScrollToTopOnChange(Boolean(session), (wasSignedIn, isSignedIn) => !wasSignedIn && isSignedIn);
 
   useEffect(() => {
     void load();
