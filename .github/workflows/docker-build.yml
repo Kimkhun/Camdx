@@ -1,4 +1,4 @@
-name: Build Docker images
+name: Build and deploy Camdx
 
 on:
   push:
@@ -22,3 +22,33 @@ jobs:
 
       - name: Build backend and frontend images
         run: docker compose --env-file .env.example build keygen web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    concurrency:
+      group: camdx-lightsail
+      cancel-in-progress: false
+    steps:
+      - name: Deploy revision to Lightsail
+        env:
+          LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
+          LIGHTSAIL_SSH_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+          LIGHTSAIL_KNOWN_HOSTS: ${{ secrets.LIGHTSAIL_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          : "${LIGHTSAIL_HOST:?Set the LIGHTSAIL_HOST repository secret}"
+          : "${LIGHTSAIL_SSH_KEY:?Set the LIGHTSAIL_SSH_KEY repository secret}"
+          : "${LIGHTSAIL_KNOWN_HOSTS:?Set the LIGHTSAIL_KNOWN_HOSTS repository secret}"
+
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$LIGHTSAIL_SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$LIGHTSAIL_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+
+          ssh -T -i "$ssh_dir/key" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$ssh_dir/known_hosts" -o ConnectTimeout=15 \
+            -- "ubuntu@$LIGHTSAIL_HOST" "$GITHUB_SHA"
