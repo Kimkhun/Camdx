@@ -12,7 +12,7 @@
 | 3 Parent | `http://localhost:8088/parent` | do **not** sign in yet | narrow window (phone width) |
 | 4 Exchange | `http://localhost:8088/exchange` | `admin.exchange` | **projector** |
 
-3. On the Exchange window click **Reset demo**. Then reload the nurse window so the form opens with Chan Sreymom.
+3. On the Exchange window click **Reset demo**. Then reload the nurse window so the form opens with TEP Socheata.
 4. Sessions last 15 minutes. If a window asks you to sign in again, that is the security rule working: sign in and continue.
 
 ## The script
@@ -21,24 +21,24 @@
 > "98% of Cambodian babies are born in a health facility, but only 87% of children under five have a birth certificate. The hospital already knows about the birth. The family still has to carry documents to the commune and have it all typed again. We think a baby born in a hospital should leave it already registered."
 
 ### 0:30 — The nurse records the birth once (window 1)
-1. The form is already filled in: mother **Chan Sreymom**, baby **Sok Dara** (if not, click the **Chan Sreymom** chip).
-2. Point at the green line: name and date of birth, confirmed by the national ID service.
+1. The form is already filled in: mother **TEP Socheata** (`DOC-0184`), baby **TEP Dara** (if not, click the **TEP Socheata** chip).
+2. Point at the green line: the ID number, names and date of birth match the Ministry of Interior record. Only a score came back.
 3. Tick the consent box. It is never ticked in advance, on purpose. Click **Record birth and send**.
-4. Point at the three green receipts. Open **"Only 5 fields sent"** under Health.
+4. Point at the three green receipts. Open **"See the 5 details sent"** under Health.
 > "One form. Three separate calls, each with its own purpose. Health gets a birth date and facility — no parent at all."
 
 5. Switch the projector to the Exchange window: the dots show the messages that just flowed.
 
 ### 1:15 — The registrar only checks and approves (window 2)
-1. **Sok Dara** is at the top of the inbox. Click it.
+1. **TEP Dara** is at the top of the inbox. Click it.
 2. Point at the green checklist and the prefilled fields.
 3. Click **Approve and issue certificate** → certificate with QR.
 > "Nothing was retyped. And this registrar only ever sees their own commune."
 
 ### 1:45 — The parent's phone (window 3)
-1. Chan Sreymom's ID is already filled in. Click **Continue**. The code shown on screen is typed in for you. Click **Verify**.
+1. TEP Socheata's ID (`DOC-0184`) is already filled in. Click **Continue**. The code shown on screen is typed in for you. Click **Verify**.
 > "This is a clearly labelled mock of CamDigiKey."
-2. Show: "Sok Dara is registered at …", the QR certificate, **Eligible – delivery payment ready**.
+2. Show: "TEP Dara is registered at …", the QR certificate, **Eligible – delivery payment ready**.
 3. Scroll to **Who viewed this record**.
 > "The family can see every office that touched their baby's record, why, and when."
 4. (Optional, 10 s) click **ខ្មែរ**.
@@ -70,7 +70,7 @@
 | No marriage certificate? | Inbox: **Chhim Panha** — Needs documents. |
 | Can NSAF see poverty details? | `/nsaf` → only yes/no and a masked ID. |
 | Open data? | `/dashboard` → counts only, small numbers hidden. |
-| Death registration? | Hospital → Death notification (already filled in with Kong Sreypov, `000100001010`), then Registrar → Death registration. |
+| Death registration? | Hospital → Death notification (already filled in with Kong Sreypov, `DOC-1010`), then Registrar → Death registration. |
 
 ## If something breaks
 - Click **Reset demo** (takes under 5 seconds; you stay signed in).

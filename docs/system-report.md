@@ -51,7 +51,7 @@ Shared code in `shared/src`:
 
 ## 4. Following one birth
 
-Example: Chan Sreymom has a boy, Sok Dara.
+Example: TEP Socheata (`DOC-0184`) has a boy, TEP Dara.
 
 ### 4.1 The nurse
 - Signs in; gets a 15-minute `HttpOnly` cookie and a CSRF token.
@@ -166,12 +166,13 @@ removed or re-linked.
 
 ## 8. Mock data
 
-20 families with Khmer names in Latin script and IDs starting `000`.
+Families with Khmer names in Latin script. ID numbers use the CamDX sandbox format. Families 1–5 are copies of the five sandbox demo mothers (same name, date of birth, ID number, card status, spouse and IDPoor status), so the demo looks the same with or without the sandbox. Every other family has an ID from `DOC-1001` up, a range the sandbox does not use.
 
 | Case | Who | Shows |
 |---|---|---|
-| Live demo mother, IDPoor | Chan Sreymom (`000100004521`) | the main flow with a benefit |
-| Ready to use, no birth yet | Keo Bopha, Lim Sreyneang, Ouk Chantrea, Nhem Pisey, Sar Kunthea, Meas Rachana | extra live births |
+| Live demo mother, IDPoor, married | TEP Socheata (`DOC-0184`) | the main flow with a benefit |
+| Ready to use, no birth yet | PICH Socheata (`DOC-0194`, not married), KEO Sophea (`DOC-0002`, not IDPoor), Sar Kunthea, Meas Rachana | extra live births |
+| ID card EXPIRED / LOST | SENG Raksmey (`DOC-0182`), MAO Socheata (`DOC-0001`) | details match, but the card cannot prove identity |
 | IDPoor households | 4 in total | flagged / ready / paid |
 | No name yet | Mao Sreyleak | parent adds the name |
 | No marriage certificate | Chhim Davy (baby Chhim Panha) | Needs documents |

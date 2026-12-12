@@ -1,4 +1,8 @@
-// Mock data only. No real people. IDs start with 000 and phone numbers with 000 so they are obviously fake.
+// Mock data only. No real people. Phone numbers start with 000 so they are obviously fake.
+// National ID numbers use the CamDX sandbox format (DOC-0184). Families 1-5 ARE the sandbox demo mothers (same name,
+// date of birth, ID number, card status, spouse and IDPoor status as the organizer's v1.0 dataset, 2026-12-02), so the
+// demo looks the same with DATA_SOURCE=local or when the sandbox is down. Every other family gets DOC-1001 upwards,
+// a range the sandbox does not use (its refs stop at DOC-0245).
 import { seedUuid } from './crypto.ts';
 import type { Geo } from './geo.ts';
 
@@ -8,16 +12,23 @@ export type Marriage = 'certificate' | 'traditional' | 'none';
 
 type FamilySpec = {
   mother: string; father: string | null; dob: string; slot: 0 | 1 | 2; village: number; idpoor?: IdPoor;
-  marriage?: Marriage; acknowledged?: boolean; residence?: 'digital' | 'paper'; idValid?: boolean; id?: string;
+  marriage?: Marriage; acknowledged?: boolean; residence?: 'digital' | 'paper'; id?: string;
+  /** Status of the national ID card. NONE: the Ministry has no record of this number at all. */
+  idStatus?: IdStatus;
+  /** Khmer name, as the sandbox gives it. */
+  mother_kh?: string;
 };
+
+export type IdStatus = 'VALID' | 'EXPIRED' | 'LOST' | 'NONE';
 
 // Families 1-7 have no birth yet: use them for live demos. Families 8 onwards already have births.
 const FAMILIES: FamilySpec[] = [
-  { mother: 'Chan Sreymom', father: 'Sok Vibol', dob: '1998-03-14', slot: 0, village: 0, idpoor: 'poor', id: '000100004521' },
-  { mother: 'Keo Bopha', father: 'Ly Sambath', dob: '1995-07-02', slot: 0, village: 1 },
-  { mother: 'Lim Sreyneang', father: 'Chhun Piseth', dob: '2000-11-23', slot: 1, village: 0 },
-  { mother: 'Ouk Chantrea', father: null, dob: '1999-01-09', slot: 0, village: 2, marriage: 'none' },
-  { mother: 'Nhem Pisey', father: 'Roeun Makara', dob: '1993-05-30', slot: 1, village: 1 },
+  // The five sandbox demo mothers (see shared/src/sandbox/demo.ts DEMO_MOTHER_IDS).
+  { mother: 'TEP Socheata', mother_kh: 'ទេព សុជាតា', father: 'MEAS Sopheak', dob: '1984-06-27', slot: 0, village: 0, idpoor: 'poor', id: 'DOC-0184' }, // PERSON-0064
+  { mother: 'PICH Socheata', mother_kh: 'ពេជ្រ សុជាតា', father: null, dob: '1985-07-11', slot: 0, village: 1, idpoor: 'poor', marriage: 'none', id: 'DOC-0194' }, // PERSON-0079
+  { mother: 'KEO Sophea', mother_kh: 'កែវ សុភា', father: null, dob: '1981-01-01', slot: 1, village: 0, marriage: 'none', id: 'DOC-0002' }, // PERSON-0002
+  { mother: 'SENG Raksmey', mother_kh: 'សេង រស្មី', father: 'MEAS Visal', dob: '1986-12-31', slot: 0, village: 2, idpoor: 'poor', idStatus: 'EXPIRED', id: 'DOC-0182' }, // PERSON-0061
+  { mother: 'MAO Socheata', mother_kh: 'ម៉ៅ សុជាតា', father: 'YIM Dara', dob: '1980-01-01', slot: 1, village: 1, idpoor: 'poor', idStatus: 'LOST', id: 'DOC-0001' }, // PERSON-0001
   { mother: 'Sar Kunthea', father: 'Mech Sophea', dob: '1997-09-18', slot: 2, village: 0 },
   { mother: 'Meas Rachana', father: 'Vann Kosal', dob: '1996-12-05', slot: 0, village: 0 },
   { mother: 'Heng Sophal', father: 'Heng Chenda', dob: '1994-02-11', slot: 0, village: 1 },
@@ -31,7 +42,7 @@ const FAMILIES: FamilySpec[] = [
   { mother: 'Chhim Davy', father: null, dob: '2000-07-29', slot: 0, village: 2, marriage: 'none' },
   // Scenario: twins.
   { mother: 'Ung Theary', father: 'Ngin Sopheak', dob: '1995-11-12', slot: 0, village: 0 },
-  { mother: 'Seng Vanny', father: 'Long Narith', dob: '1997-04-04', slot: 0, village: 1, idValid: false, id: '000100009999' },
+  { mother: 'Seng Vanny', father: 'Long Narith', dob: '1997-04-04', slot: 0, village: 1, idStatus: 'NONE', id: 'DOC-9999' },
   { mother: 'Khiev Dalin', father: 'Sam Oudom', dob: '1991-09-25', slot: 1, village: 0 },
   { mother: 'Em Socheata', father: 'Touch Veasna', dob: '1996-02-17', slot: 1, village: 2 },
   { mother: 'Prak Nary', father: 'Hout Samnang', dob: '1994-12-30', slot: 2, village: 1 },
@@ -139,8 +150,9 @@ export function buildSeed(geo: Geo, now = Date.now()) {
     const village = villages[f.village % villages.length];
     const marriage: Marriage = f.marriage ?? (f.father ? 'certificate' : 'none');
     return {
-      national_id: f.id ?? `00010000${String(1001 + i)}`,
+      national_id: f.id ?? `DOC-${1001 + i}`,
       mother_name: f.mother,
+      mother_name_kh: f.mother_kh ?? null,
       mother_dob: f.dob,
       mother_phone: fakePhone(100 + i),
       father_name: f.father,
@@ -151,7 +163,9 @@ export function buildSeed(geo: Geo, now = Date.now()) {
       married: marriage === 'certificate',
       acknowledged: f.acknowledged ?? false,
       residence: f.residence ?? 'digital',
-      id_valid: f.idValid ?? true,
+      id_status: f.idStatus ?? ('VALID' as IdStatus),
+      /** The card can prove identity: the Ministry has it and it is VALID. */
+      id_valid: (f.idStatus ?? 'VALID') === 'VALID',
       slot: f.slot,
       village,
     };

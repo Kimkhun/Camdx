@@ -89,7 +89,8 @@ export function Select({
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const minW = panelMinWidth ?? 220;
-    const panelWidth = Math.min(Math.max(rect.width, minW), window.innerWidth - 24);
+    // A wide trigger (a full-row field) must not give a full-screen list: cap the width and, below, the height.
+    const panelWidth = Math.min(Math.max(Math.min(rect.width, 560), minW), window.innerWidth - 24);
     const estHeight = (searchable ? 56 : 0) + Math.min(256, Math.max(48, visible.length * 40)) + 28;
     const computed = computePopoverPosition({
       triggerRect: rect,
@@ -98,7 +99,7 @@ export function Select({
       panelWidth,
       panelHeight: estHeight,
     });
-    setPos({ ...computed, width: panelWidth });
+    setPos({ ...computed, maxHeight: Math.min(computed.maxHeight, 360), width: panelWidth });
   }, [panelMinWidth, searchable, visible.length]);
 
   useLayoutEffect(() => {

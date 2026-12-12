@@ -18,6 +18,8 @@ import { buildSeed } from '../../../shared/src/seed.ts';
 const NAME = 'national-id';
 const db = await connectDb(NAME, `
   CREATE TABLE IF NOT EXISTS citizens (national_id TEXT PRIMARY KEY, full_name TEXT NOT NULL, date_of_birth DATE NOT NULL);
+  -- Card status, as in the sandbox's IdentityDocument (VALID, EXPIRED, LOST). Added after the first release.
+  ALTER TABLE citizens ADD COLUMN IF NOT EXISTS document_status TEXT NOT NULL DEFAULT 'VALID';
   -- Every identity check, kept by the service that answers it. The ID is masked; no name or date of birth is stored.
   CREATE TABLE IF NOT EXISTS identity_checks (
     id BIGSERIAL PRIMARY KEY, checked_at TIMESTAMPTZ NOT NULL DEFAULT now(), requester TEXT NOT NULL, user_id TEXT,
@@ -31,7 +33,10 @@ void sandbox.start(); // in the background: a slow or dead sandbox must not dela
 
 async function seed() {
   const { families, births } = buildSeed(geo);
-  await insertRows(db, 'citizens', families.filter((f) => f.id_valid).map((f) => ({ national_id: f.national_id, full_name: f.mother_name, date_of_birth: f.mother_dob })));
+  // Every card the Ministry knows about, whatever its status. NONE means the Ministry has no record of the number.
+  await insertRows(db, 'citizens', families.filter((f) => f.id_status !== 'NONE').map((f) => ({
+    national_id: f.national_id, full_name: f.mother_name, date_of_birth: f.mother_dob, document_status: f.id_status,
+  })));
   for (const b of births) {
     await db.query(`INSERT INTO access_log (birth_event_id, action, actor, purpose, accessed_at) VALUES ($1,$2,$3,$4,$5)`,
       [b.birth_event_id, "Checked mother's identity", 'National ID (MoI)', 'CIVIL_REGISTRATION', b.recorded_at]);
@@ -53,9 +58,9 @@ async function lookup(nationalId: string): Promise<Found | null> {
       };
     }
   }
-  const { rows } = await db.query("SELECT full_name, to_char(date_of_birth, 'YYYY-MM-DD') AS dob FROM citizens WHERE national_id=$1", [nationalId]);
+  const { rows } = await db.query("SELECT full_name, document_status, to_char(date_of_birth, 'YYYY-MM-DD') AS dob FROM citizens WHERE national_id=$1", [nationalId]);
   if (!rows[0]) return null;
-  return { stored: { ...splitLocalName(rows[0].full_name), dob: rows[0].dob, document_status: 'VALID' }, full_name: rows[0].full_name, source: 'local', person_id: null };
+  return { stored: { ...splitLocalName(rows[0].full_name), dob: rows[0].dob, document_status: rows[0].document_status }, full_name: rows[0].full_name, source: 'local', person_id: null };
 }
 
 const app = createApp(NAME);

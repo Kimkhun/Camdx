@@ -93,7 +93,7 @@ With `DEMO_MODE=true` (as in `.env.example`) the sign-in pages open with the acc
 | NSAF | `/nsaf` | `officer.nsaf` |
 | Health | `/health` | `officer.health` (province 1), `officer.health2` (province 2) |
 | Exchange console | `/exchange` | `admin.exchange` |
-| Parent (mock CamDigiKey) | `/parent` | national ID `000100004521`; the code is shown on screen |
+| Parent (mock CamDigiKey) | `/parent` | national ID `DOC-0184` (TEP Socheata); the code is shown on screen |
 | Public verifier | `/verify` | none |
 | Statistics | `/dashboard` | none |
 

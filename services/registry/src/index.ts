@@ -203,7 +203,7 @@ expose('registration-status', z.strictObject({ birth_event_id: z.uuid() }), asyn
 
 expose(
   'death-notifications',
-  z.strictObject({ death_event_id: z.uuid(), deceased_national_id: z.string().regex(/^\d{9,12}$/), deceased_name: z.string().max(60), died_on: z.iso.date(), village_code: z.string().max(40), facility_name: z.string().max(100) }),
+  z.strictObject({ death_event_id: z.uuid(), deceased_national_id: z.string().regex(NATIONAL_ID_PATTERN), deceased_name: z.string().max(60), died_on: z.iso.date(), village_code: z.string().max(40), facility_name: z.string().max(100) }),
   async ({ village_code, ...d }) => {
     const village = geo.village(village_code);
     if (!village) throw new HttpError(400, 'unknown village code');

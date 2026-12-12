@@ -79,4 +79,7 @@ test('national IDs are masked and removed from logs', () => {
   assert.equal(maskId('000100004521'), '•••• •••• 4521');
   assert.equal(redact('check failed for 000100004521 today'), 'check failed for [ID-REDACTED] today');
   assert.equal(redact('event 3f0c1a2b-1111-4222-8333-123456789012'), 'event 3f0c1a2b-1111-4222-8333-123456789012');
+  // Sandbox-format ID numbers are removed too; sandbox person ids (not ID card numbers) stay readable.
+  assert.equal(maskId('DOC-0184'), '•••• •••• 0184');
+  assert.equal(redact('check failed for DOC-0184 (PERSON-0064)'), 'check failed for [ID-REDACTED] (PERSON-0064)');
 });

@@ -77,10 +77,10 @@ const health2 = await new Client().login('/api/immunization', 'officer.health2')
 
 // ───────── core flow ─────────
 section('Nurse records one birth');
-const verified = await nurse.post('/api/hospital/verify-mother', { national_id: '000100004521', first_name: 'Sreymom', last_name: 'Chan', dob: '1998-03-14' });
+const verified = await nurse.post('/api/hospital/verify-mother', { national_id: 'DOC-0184', first_name: 'Socheata', last_name: 'TEP', dob: '1984-06-27' });
 check('e-KYC: mother matches the national-id record (score 1.0)', verified.data.matched === true && verified.data.score === 1, verified.data);
-check('e-KYC: the stored name and birth date never come back', !('full_name' in verified.data) && !('date_of_birth' in verified.data) && !JSON.stringify(verified.data).includes('Sreymom'), verified.data);
-const wrongDob = await nurse.post('/api/hospital/verify-mother', { national_id: '000100004521', first_name: 'Sreymom', last_name: 'Chan', dob: '1998-03-15' });
+check('e-KYC: the stored name and birth date never come back', !('full_name' in verified.data) && !('date_of_birth' in verified.data) && !JSON.stringify(verified.data).includes('Socheata'), verified.data);
+const wrongDob = await nurse.post('/api/hospital/verify-mother', { national_id: 'DOC-0184', first_name: 'Socheata', last_name: 'TEP', dob: '1984-06-28' });
 check('e-KYC: a wrong birth date is reported as ["dob"]', wrongDob.data.matched === false && JSON.stringify(wrongDob.data.incorrect_fields) === '["dob"]', wrongDob.data);
 const demoMothers = await nurse.get('/api/hospital/demo-mothers');
 if (demoMothers.data.data_source === 'sandbox') {
@@ -97,8 +97,8 @@ if (demoMothers.data.data_source === 'sandbox') {
 
 const villages = (await nurse.get('/api/hospital/villages')).data.villages;
 const submission = {
-  submission_id: randomUUID(), mother_national_id: '000100004521', mother_first_name: 'Sreymom', mother_last_name: 'Chan', mother_dob: '1998-03-14', baby_sex: 'M',
-  born_at: new Date(Date.now() - 600_000).toISOString(), weight_grams: 3200, baby_name: 'Sok Dara', father_name: 'Sok Vibol',
+  submission_id: randomUUID(), mother_national_id: 'DOC-0184', mother_first_name: 'Socheata', mother_last_name: 'TEP', mother_dob: '1984-06-27', baby_sex: 'M',
+  born_at: new Date(Date.now() - 600_000).toISOString(), weight_grams: 3200, baby_name: 'TEP Dara', father_name: 'MEAS Sopheak',
   village_code: villages[0].code, consent_given: true,
   // Prakas 4772 Praka 4 notice fields
   place_of_birth_type: 'facility', attendant_type: 'midwife', birth_type: 'twin', mother_phone: '000 000 001', father_phone: '000 000 002',
@@ -120,7 +120,7 @@ check('double submit does not create a second birth', again.data.id === birth.da
 const twin = await nurse.post('/api/hospital/births', { ...submission, submission_id: randomUUID(), baby_name: 'Sok Dary' });
 check('a twin (same mother, same time) is a separate birth', twin.status === 200 && twin.data.id !== birth.data.id, twin.data);
 const list = await nurse.get('/api/hospital/births');
-check('nurse list masks the mother ID', !list.text.includes('000100004521') && list.text.includes('•••• •••• 4521'));
+check('nurse list masks the mother ID', !list.text.includes('DOC-0184') && list.text.includes('•••• •••• 0184'));
 const otherNurse = await new Client().login('/api/hospital', 'nurse.vanna');
 check('a nurse at another hospital sees none of it', !(await otherNurse.get('/api/hospital/births')).text.includes(birth.data.baby_ref));
 check('and cannot retry it (403)', (await otherNurse.post(`/api/hospital/births/${birth.data.id}/retry`)).status === 403);
@@ -131,7 +131,7 @@ check('record is in commune A inbox', (await registrar.get('/api/registry/record
 check('not in commune B inbox', !(await registrarB.get('/api/registry/records')).data.items.some((r: any) => r.id === id));
 check('commune B gets 403 on the record', (await registrarB.get(`/api/registry/records/${id}`)).status === 403);
 const detail = await registrar.get(`/api/registry/records/${id}`);
-check('registrar sees the prefilled record', detail.data.mother_national_id === '000100004521' && detail.data.mother_id_verified && detail.data.status === 'new', detail.data);
+check('registrar sees the prefilled record', detail.data.mother_national_id === 'DOC-0184' && detail.data.mother_id_verified && detail.data.status === 'new', detail.data);
 check('same instant of birth at the hospital and the registry (stored in UTC)', new Date(detail.data.born_at).getTime() === new Date(submission.born_at).getTime(), [detail.data.born_at, submission.born_at]);
 check('the registry record holds no weight', detail.data.weight_grams === null, detail.data.weight_grams);
 check('every ✅ row says when it was verified', detail.data.checklist.filter((x: any) => x.status === 'verified').every((x: any) => !!x.at), detail.data.checklist);
@@ -149,24 +149,24 @@ check('certificate issued and NSAF told', approve.data.certificate_number && app
 check('a UIC was requested from the district and received before registering', /^DEMO-UIC-\d{12}$/.test(approve.data.uic ?? '') && approve.data.uic_requested_at <= approve.data.uic_received_at, approve.data);
 check('child recorded as Khmer (mother Khmer, Praka 28)', approve.data.child_nationality === 'khmer', approve.data.child_nationality);
 const after = await registrar.get(`/api/registry/records/${id}`);
-check('after approval the server masks the mother ID', !after.text.includes('000100004521') && after.data.mother_national_id === '•••• •••• 4521', after.data.mother_national_id);
+check('after approval the server masks the mother ID', !after.text.includes('DOC-0184') && after.data.mother_national_id === '•••• •••• 0184', after.data.mother_national_id);
 
 section('NSAF officer');
 const cases = await nsaf.get('/api/nsaf/cases');
 const mine = cases.data.items.find((c: any) => c.id === id);
 check('ready for delivery payment', mine?.payment_status === 'ready_for_payment', mine);
-check('no names, address, full ID or poverty category', !/Sok Dara|Chan Sreymom|000100004521|Village|"poor"|vulnerable/.test(cases.text), cases.text.slice(0, 200));
+check('no names, address, full ID or poverty category', !/TEP Dara|TEP Socheata|Socheata|DOC-0184|Village|"poor"|vulnerable/.test(cases.text), cases.text.slice(0, 200));
 check('payment confirmed with the registry, then paid', (await nsaf.post(`/api/nsaf/cases/${id}/pay`)).status === 200);
 
 section('Health officer');
 const newborns = await health.get('/api/immunization/newborns');
 const baby = newborns.data.items.find((n: any) => n.baby_ref === birth.data.baby_ref);
 check('newborn has a next vaccine due', baby?.next?.vaccines.length > 0, baby);
-check('no names or parent IDs', !/Sok Dara|Sreymom|000100/.test(newborns.text));
+check('no names or parent IDs', !/TEP Dara|Socheata|DOC-\d{4}/.test(newborns.text));
 check('officer in another province does not see it', !(await health2.get('/api/immunization/newborns')).text.includes(birth.data.baby_ref));
 
 section('Parent');
-const parent = await parentLogin('000100004521');
+const parent = await parentLogin('DOC-0184');
 const children = await parent.get('/api/registry/parent/children');
 const child = children.data.items.find((c: any) => c.id === id);
 check('parent sees the certificate', child?.certificate?.number === approve.data.certificate_number, child);
@@ -177,35 +177,35 @@ const actors = new Set(log.data.items.map((i: any) => i.actor));
 for (const actor of ['Hospital nurse', 'Commune registrar', 'NSAF benefits officer', 'Provincial health officer', 'IDPoor (MoP)', 'National ID (MoI)']) {
   check(`access log shows: ${actor}`, actors.has(actor), [...actors]);
 }
-const stranger = await parentLogin('000100001002');
+const stranger = await parentLogin('DOC-0194');
 check('another parent gets 403 for this child', (await stranger.get(`/api/registry/parent/children/${id}/access-log`)).status === 403);
-check('unknown ID cannot sign in', (await new Client().post('/api/registry/parent/start', { national_id: '000100009999' })).status === 401);
+check('unknown ID cannot sign in', (await new Client().post('/api/registry/parent/start', { national_id: 'DOC-9999' })).status === 401);
 
 section('Public verifier');
 const qr = child.certificate.qr;
 const valid = await new Client().post('/api/registry/public/verify', { qr });
-check('genuine QR is valid', valid.data.valid === true && valid.data.baby_name === 'Sok Dara', valid.data);
+check('genuine QR is valid', valid.data.valid === true && valid.data.baby_name === 'TEP Dara', valid.data);
 check('verifier reveals only 4 fields', Object.keys(valid.data).sort().join() === 'baby_name,date_of_birth,issuing_commune,valid', Object.keys(valid.data));
 const middle = qr.indexOf('.') + 10;
 const edited = qr.slice(0, middle) + (qr[middle] === 'A' ? 'B' : 'A') + qr.slice(middle + 1);
 check('edited QR is invalid', (await new Client().post('/api/registry/public/verify', { qr: edited })).data.valid === false);
-check('a corrected certificate needs the old one revoked first', (await registrar.post(`/api/registry/records/${id}/reissue`, { baby_name: 'Sok Dara', baby_sex: 'M', date_of_birth: child.date_of_birth, reason: 'too early' })).status === 409);
+check('a corrected certificate needs the old one revoked first', (await registrar.post(`/api/registry/records/${id}/reissue`, { baby_name: 'TEP Dara', baby_sex: 'M', date_of_birth: child.date_of_birth, reason: 'too early' })).status === 409);
 await registrar.post(`/api/registry/records/${id}/revoke`, { reason: 'e2e revocation test' });
 check('revoked certificate is invalid', (await new Client().post('/api/registry/public/verify', { qr })).data.valid === false);
-const reissue = await registrar.post(`/api/registry/records/${id}/reissue`, { baby_name: 'Sok Darareach', baby_sex: 'M', date_of_birth: child.date_of_birth, reason: 'Name corrected at the request of the parents' });
+const reissue = await registrar.post(`/api/registry/records/${id}/reissue`, { baby_name: 'TEP Darareach', baby_sex: 'M', date_of_birth: child.date_of_birth, reason: 'Name corrected at the request of the parents' });
 check('registrar corrects the record and issues a new number', reissue.status === 200 && reissue.data.nsaf_notified && reissue.data.replaces === approve.data.certificate_number && reissue.data.certificate_number !== approve.data.certificate_number, reissue.data);
 const fresh = (await parent.get('/api/registry/parent/children')).data.items.find((c: any) => c.id === id);
-check('parent sees the corrected certificate', fresh?.certificate?.number === reissue.data.certificate_number && !fresh.certificate.revoked && fresh.baby_name === 'Sok Darareach', fresh);
-check('new QR is valid with the corrected name', (await new Client().post('/api/registry/public/verify', { qr: fresh.certificate.qr })).data.baby_name === 'Sok Darareach');
+check('parent sees the corrected certificate', fresh?.certificate?.number === reissue.data.certificate_number && !fresh.certificate.revoked && fresh.baby_name === 'TEP Darareach', fresh);
+check('new QR is valid with the corrected name', (await new Client().post('/api/registry/public/verify', { qr: fresh.certificate.qr })).data.baby_name === 'TEP Darareach');
 check('old QR stays invalid', (await new Client().post('/api/registry/public/verify', { qr })).data.valid === false);
-check('reissuing twice is refused', (await registrar.post(`/api/registry/records/${id}/reissue`, { baby_name: 'Sok Dara', baby_sex: 'M', date_of_birth: child.date_of_birth, reason: 'again' })).status === 409);
+check('reissuing twice is refused', (await registrar.post(`/api/registry/records/${id}/reissue`, { baby_name: 'TEP Dara', baby_sex: 'M', date_of_birth: child.date_of_birth, reason: 'again' })).status === 409);
 
 section('Edge cases');
 const records = (await registrar.get('/api/registry/records')).data.items;
 const unnamed = records.find((r: any) => r.status === 'waiting_for_name');
 check('one baby is waiting for a name', !!unnamed);
 check('it cannot be approved yet', (await registrar.post(`/api/registry/records/${unnamed.id}/approve`)).status === 409);
-const mother = await parentLogin('000100001014');
+const mother = await parentLogin('DOC-1014');
 await mother.post(`/api/registry/parent/children/${unnamed.id}/name`, { name: 'Un Sreypich' });
 check('parent adds the name, record becomes New', (await registrar.get(`/api/registry/records/${unnamed.id}`)).data.status === 'new');
 const manual = records.find((r: any) => !r.mother_id_verified);
@@ -287,7 +287,9 @@ check('...and it registers with nothing to confirm', (await registrar.post(`/api
 
 section('CamDX sandbox: linking and the MOI checklist');
 const localChecks = await registrar.get(`/api/registry/records/${id}/sandbox-checks`);
-check('a mother from our own seed has no sandbox checklist (and nothing breaks)', localChecks.status === 200 && localChecks.data.available === false, localChecks.data);
+// The core-flow mother (TEP Socheata, DOC-0184) is a sandbox person too: our seed copies the five demo mothers.
+check(demoMothers.data.data_source === 'sandbox' ? 'the core-flow mother gets the MOI checklist from the sandbox' : 'without the sandbox the checklist is simply unavailable (nothing breaks)',
+  localChecks.status === 200 && localChecks.data.available === (demoMothers.data.data_source === 'sandbox'), localChecks.data);
 if (demoMothers.data.data_source === 'sandbox') {
   const link = await nurse.post('/api/hospital/birth-notice-lookup', { mother_national_id: null, father_national_id: 'DOC-0007' });
   check("C: the father's ID finds BIRTH-NOTICE-0007 for unregistered PERSON-0060", link.data.match?.kind === 'link' && link.data.match.notice_id === 'BIRTH-NOTICE-0007' && link.data.match.child_id === 'PERSON-0060', link.data);
@@ -308,7 +310,7 @@ if (demoMothers.data.data_source === 'sandbox') {
 }
 
 section('Death notification');
-const death = await nurse.post('/api/hospital/deaths', { deceased_national_id: '000100001010', deceased_name: 'Kong Sreypov', died_on: new Date().toISOString().slice(0, 10), village_code: villages[0].code, cause: 'SECRET-CAUSE' });
+const death = await nurse.post('/api/hospital/deaths', { deceased_national_id: 'DOC-1010', deceased_name: 'Kong Sreypov', died_on: new Date().toISOString().slice(0, 10), village_code: villages[0].code, cause: 'SECRET-CAUSE' });
 check('sent to the registry', death.data.delivered, death.data);
 const deaths = await registrar.get('/api/registry/deaths');
 check('cause of death never left the hospital', !deaths.text.includes('SECRET-CAUSE'));
@@ -318,7 +320,7 @@ check('approving the same death twice is refused', (await registrar.post(`/api/r
 
 section('Statistics');
 const stats = await new Client().get('/api/registry/public/statistics');
-check('counts only, no references or names', !/BR-|000100|Sok/.test(stats.text), stats.text.slice(0, 200));
+check('counts only, no references or names', !/BR-|DOC-\d|Socheata|TEP /.test(stats.text), stats.text.slice(0, 200));
 
 section('Exchange console');
 for (const [scenario, status] of [['mother_address', 403], ['full_record', 403], ['wrong_purpose', 403], ['replay', 401], ['forged', 401]] as const) {
@@ -327,7 +329,7 @@ for (const [scenario, status] of [['mother_address', 403], ['full_record', 403],
 }
 const audit = await admin.get('/api/gateway/audit');
 check('denials are in the audit log with the reason', audit.data.items.some((e: any) => e.result === 'DENIED' && e.reason === 'field mother_address not allowed for NSAF / purpose FAMILY_PACKAGE_ELIGIBILITY'));
-check('audit log holds no national IDs or names', !/000100\d{6}|Sok Dara|Sreymom/.test(audit.text));
+check('audit log holds no national IDs or names', !/DOC-\d{4}|TEP Dara|Socheata/.test(audit.text));
 check('no errors in the exchange', !audit.data.items.some((e: any) => e.result === 'ERROR'), audit.data.items.filter((e: any) => e.result === 'ERROR'));
 check('chain is intact', (await admin.post('/api/gateway/verify-integrity')).data.intact === true);
 await admin.post('/api/gateway/demo/tamper');
@@ -366,7 +368,7 @@ check('gateway DB user cannot delete audit entries', !rewrite.ok && /permission 
 const reach = compose(['exec', '-T', 'hospital', 'node', '-e', "fetch('http://registry:4002/health').then(()=>process.exit(0),()=>process.exit(1))"]);
 check('hospital cannot reach the registry directly over the network', !reach.ok);
 const logs = compose(['logs', '--no-color']);
-check('no national ID numbers in any container log', !/(?<![\w-])000100\d{6}(?![\w-])/.test(logs.out));
+check('no national ID numbers in any container log', !/(?<![\w-])(000100\d{6}|DOC-\d{4,6})(?![\w-])/.test(logs.out));
 
 await admin.post('/api/gateway/demo/reset');
 const clean = await admin.post('/api/gateway/verify-integrity');

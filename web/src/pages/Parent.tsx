@@ -47,12 +47,12 @@ const AGENCY_KEYS: Record<string, TranslationKey> = {
 };
 
 const DEMO_PARENTS: [string, TranslationKey][] = [
-  ['000100004521', 'parent.demo1'],
-  ['000100001009', 'parent.demo2'],
-  ['000100001014', 'parent.demo3'],
-  ['000100001016', 'parent.demo4'],
-  ['000100001023', 'parent.demo5'],
-  ['000100001015', 'parent.demo6'],
+  ['DOC-0184', 'parent.demo1'],
+  ['DOC-1009', 'parent.demo2'],
+  ['DOC-1014', 'parent.demo3'],
+  ['DOC-1016', 'parent.demo4'],
+  ['DOC-1023', 'parent.demo5'],
+  ['DOC-1015', 'parent.demo6'],
 ];
 
 function Section({
@@ -122,12 +122,11 @@ function SignIn({ onDone }: { onDone: (s: { display_name: string; csrf: string }
             {t('parent.nationalId')} {demo.demo && id === DEMO_PARENTS[0][0] && <Prefilled />}
             <input
               className="field font-mono text-lg tracking-wider"
-              inputMode="numeric"
               autoComplete="off"
               required
-              pattern="\d{9,12}"
+              pattern="(\d{9,12}|DOC-\d{4,6})"
               value={id}
-              onChange={(e) => setId(e.target.value.replace(/\D/g, '').slice(0, 12))}
+              onChange={(e) => setId(e.target.value.toUpperCase().replace(/[^\dDOC-]/g, '').slice(0, 12))}
             />
           </label>
           <div className="flex flex-wrap gap-2">
