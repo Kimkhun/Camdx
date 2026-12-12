@@ -170,6 +170,7 @@ services:
     networks: [net_nsaf]
 
   web:
+    image: born-registered-web
     build: ./web
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
