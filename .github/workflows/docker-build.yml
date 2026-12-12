@@ -8,13 +8,20 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: camdx-lightsail
+  cancel-in-progress: false
+
 jobs:
-  build-and-deploy:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    concurrency:
-      group: camdx-lightsail
-      cancel-in-progress: false
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      app-digest: ${{ steps.app.outputs.digest }}
+      web-digest: ${{ steps.web.outputs.digest }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@v6
@@ -27,52 +34,69 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      - name: Log in to GitHub Container Registry
+        if: github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Build backend image
+        id: app
         uses: docker/build-push-action@v6
         with:
           context: .
-          tags: born-registered-app:latest
-          load: true
+          tags: ghcr.io/kimkhun/camdx-app:${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          push: ${{ github.ref == 'refs/heads/main' }}
           cache-from: type=gha,scope=app
           cache-to: type=gha,scope=app,mode=max
 
       - name: Build frontend image
+        id: web
         uses: docker/build-push-action@v6
         with:
           context: ./web
-          tags: born-registered-web:latest
-          load: true
+          tags: ghcr.io/kimkhun/camdx-web:${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          push: ${{ github.ref == 'refs/heads/main' }}
           cache-from: type=gha,scope=web
           cache-to: type=gha,scope=web,mode=max
 
-      - name: Export images for deployment
-        if: github.ref == 'refs/heads/main'
-        run: |
-          mkdir -p dist-images
-          docker save born-registered-app:latest born-registered-web:latest | gzip -6 > dist-images/images.tar.gz
-          ls -lh dist-images/images.tar.gz
-
-      - name: Deploy revision to the server
-        if: github.ref == 'refs/heads/main'
-        timeout-minutes: 20
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      packages: read
+    steps:
+      - name: Pull and deploy the published images on EC2
         env:
           LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
           LIGHTSAIL_SSH_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
           LIGHTSAIL_KNOWN_HOSTS: ${{ secrets.LIGHTSAIL_KNOWN_HOSTS }}
           LIGHTSAIL_ENV: ${{ secrets.LIGHTSAIL_ENV }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APP_DIGEST: ${{ needs.build.outputs.app-digest }}
+          WEB_DIGEST: ${{ needs.build.outputs.web-digest }}
         run: |
           set -euo pipefail
           : "${LIGHTSAIL_HOST:?Set the LIGHTSAIL_HOST repository secret}"
           : "${LIGHTSAIL_SSH_KEY:?Set the LIGHTSAIL_SSH_KEY repository secret}"
           : "${LIGHTSAIL_KNOWN_HOSTS:?Set the LIGHTSAIL_KNOWN_HOSTS repository secret}"
           : "${LIGHTSAIL_ENV:?Set the LIGHTSAIL_ENV repository secret}"
+          : "${GHCR_TOKEN:?GitHub Actions package token is missing}"
+          : "${APP_DIGEST:?Backend image was not published}"
+          : "${WEB_DIGEST:?Frontend image was not published}"
 
           umask 077
           ssh_dir=$(mktemp -d)
           trap 'rm -rf -- "$ssh_dir"' EXIT
           printf '%s\n' "$LIGHTSAIL_SSH_KEY" > "$ssh_dir/key"
           printf '%s\n' "$LIGHTSAIL_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
-          printf '%s\n' "$LIGHTSAIL_ENV" > "$ssh_dir/env"
+          printf '%s\n' "$GITHUB_ACTOR" "$GHCR_TOKEN" "$LIGHTSAIL_ENV" > "$ssh_dir/input"
 
           ssh_opts=(
             -T -i "$ssh_dir/key"
@@ -101,17 +125,12 @@ jobs:
             done
           }
 
-          if run_ssh "load-images:$GITHUB_SHA" dist-images/images.tar.gz; then
-            load_rc=0
+          if run_ssh "registry-env:$GITHUB_SHA:$APP_DIGEST:$WEB_DIGEST" "$ssh_dir/input"; then
+            exit 0
           else
-            load_rc=$?
+            rc=$?
           fi
-
-          if [ "$load_rc" -eq 0 ]; then
-            run_ssh "prebuilt-env:$GITHUB_SHA" "$ssh_dir/env"
-          elif [ "$load_rc" -eq 2 ] || [ "$load_rc" -eq 3 ]; then
-            echo "Remote host returned exit $load_rc for prebuilt image load; falling back to remote build."
-            run_ssh "env:$GITHUB_SHA" "$ssh_dir/env"
-          else
-            exit "$load_rc"
+          if [ "$rc" -eq 2 ]; then
+            echo "EC2 rejected the registry deployment request. Check the deploy launcher and pull main on EC2 before retrying." >&2
           fi
+          exit "$rc"

@@ -2,40 +2,18 @@
 set -euo pipefail
 
 request=${SSH_ORIGINAL_COMMAND:-${1:-}}
-mode=build
-with_env=false
-
-case "$request" in
-  load-images:*)
-    mode=load-images
-    revision=${request#load-images:}
-    ;;
-  prebuilt-env:*)
-    mode=prebuilt
-    with_env=true
-    revision=${request#prebuilt-env:}
-    ;;
-  prebuilt:*)
-    mode=prebuilt
-    revision=${request#prebuilt:}
-    ;;
-  env:*)
-    with_env=true
-    revision=${request#env:}
-    ;;
-  *)
-    revision=$request
-    ;;
-esac
-
-if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
-  echo 'Expected the 40-character commit SHA validated by GitHub Actions.' >&2
+if [[ ! "$request" =~ ^registry-env:([0-9a-f]{40}):(sha256:[0-9a-f]{64}):(sha256:[0-9a-f]{64})$ ]]; then
+  echo 'Expected a registry deployment request with a commit SHA and two image digests.' >&2
   exit 2
 fi
 
+revision=${BASH_REMATCH[1]}
+app_image="ghcr.io/kimkhun/camdx-app@${BASH_REMATCH[2]}"
+web_image="ghcr.io/kimkhun/camdx-web@${BASH_REMATCH[3]}"
+
 cd "$HOME/Camdx"
 exec 9>"$HOME/.camdx-deploy.lock"
-echo "Checking deploy lock for $mode"
+echo 'Checking deploy lock'
 flock --exclusive --timeout 300 9
 
 if [[ "$(git branch --show-current)" != main || -n "$(git status --porcelain)" ]]; then
@@ -50,101 +28,59 @@ if [[ "$(git rev-parse FETCH_HEAD)" != "$revision" ]]; then
   exit 0
 fi
 
-docker_cmd=()
-if sudo -n docker info >/dev/null 2>&1; then
-  docker_cmd=(sudo -n docker)
-elif docker info >/dev/null 2>&1; then
-  docker_cmd=(docker)
+umask 077
+if ! IFS= read -r registry_user || ! IFS= read -r registry_token ||
+   [[ -z "$registry_user" || -z "$registry_token" ]]; then
+  echo 'GitHub Container Registry credentials are missing from the deployment request.' >&2
+  exit 1
 fi
 
-restore_rollback_images() {
-  [[ ${#docker_cmd[@]} -gt 0 ]] || return 0
-  "${docker_cmd[@]}" tag born-registered-app:rollback born-registered-app:latest >/dev/null 2>&1 || true
-  "${docker_cmd[@]}" tag born-registered-web:rollback born-registered-web:latest >/dev/null 2>&1 || true
-  "${docker_cmd[@]}" rmi born-registered-app:rollback born-registered-web:rollback >/dev/null 2>&1 || true
-}
+docker_config=$(mktemp -d "$HOME/.camdx-docker.XXXXXX")
+trap 'rm -rf -- "$docker_config"' EXIT
+candidate_env=$(mktemp "$HOME/.camdx-env.XXXXXX")
+trap 'rm -rf -- "$docker_config"; rm -f -- "$candidate_env"' EXIT
+cat > "$candidate_env"
+if ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=' "$candidate_env"; then
+  echo 'LIGHTSAIL_ENV must contain the complete server .env file.' >&2
+  exit 1
+fi
+printf '\nCAMDX_APP_IMAGE=%s\nCAMDX_WEB_IMAGE=%s\n' "$app_image" "$web_image" >> "$candidate_env"
+unset CAMDX_APP_IMAGE CAMDX_WEB_IMAGE
 
-compose_project=(sudo -n docker compose --project-name born-registered -f compose.yaml)
+docker_cmd=(sudo -n docker --config "$docker_config")
+compose_project=("${docker_cmd[@]}" compose --project-name born-registered -f compose.yaml)
+compose=("${compose_project[@]}" --env-file "$candidate_env")
 current_compose=("${compose_project[@]}" --env-file .env)
 
-if [[ "$mode" == load-images ]]; then
-  if [[ ${#docker_cmd[@]} -eq 0 ]]; then
-    echo 'Docker daemon access for image loading is unavailable for this user.' >&2
-    exit 3
-  fi
-
-  "${docker_cmd[@]}" tag born-registered-app:latest born-registered-app:rollback >/dev/null 2>&1 || true
-  "${docker_cmd[@]}" tag born-registered-web:latest born-registered-web:rollback >/dev/null 2>&1 || true
-
-  echo 'Loading prebuilt images. Existing containers will keep running.'
-  if ! gzip -dc | "${docker_cmd[@]}" load; then
-    echo 'Failed to load prebuilt Docker images; restoring previous image tags.' >&2
-    restore_rollback_images
-    exit 1
-  fi
-  exit 0
-fi
+echo 'Authenticating to GitHub Container Registry'
+printf '%s\n' "$registry_token" | "${docker_cmd[@]}" login ghcr.io --username "$registry_user" --password-stdin
+unset registry_token
 
 previous=$(git rev-parse HEAD)
-compose=("${current_compose[@]}")
-candidate_env=
-trap 'if [[ -n "$candidate_env" ]]; then rm -f -- "$candidate_env"; fi' EXIT
-
-if [[ "$with_env" == true ]]; then
-  candidate_env=$(mktemp "$HOME/.camdx-env.XXXXXX")
-  cat > "$candidate_env"
-  if ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=' "$candidate_env"; then
-    echo 'LIGHTSAIL_ENV must contain the complete server .env file.' >&2
-    exit 2
-  fi
-  compose=("${compose_project[@]}" --env-file "$candidate_env")
-fi
-
 git merge --ff-only "$revision"
 
 if ! "${compose[@]}" config --quiet >/dev/null 2>&1; then
   echo 'Compose rejected the environment or configuration. Check LIGHTSAIL_ENV against .env.example.' >&2
   git reset --keep "$previous"
-  if [[ "$mode" == prebuilt ]]; then
-    restore_rollback_images
-  fi
   exit 1
 fi
 
-if [[ "$mode" == prebuilt ]]; then
-  echo 'Applying Compose changes and waiting for services'
-  if ! "${compose[@]}" up -d --no-build --wait --wait-timeout 180 ||
-     ! curl --fail --silent --show-error --retry 10 --retry-delay 2 --retry-all-errors \
-       --max-time 5 --output /dev/null http://127.0.0.1:8088/api/registry/public/statistics; then
-    echo 'Prebuilt deployment failed. Restoring the earlier checkout and containers.' >&2
-    git reset --keep "$previous"
-    restore_rollback_images
-    "${current_compose[@]}" up -d --no-build --wait --wait-timeout 180 || true
-    exit 1
-  fi
-
-  if [[ ${#docker_cmd[@]} -gt 0 ]]; then
-    "${docker_cmd[@]}" rmi born-registered-app:rollback born-registered-web:rollback >/dev/null 2>&1 || true
-    "${docker_cmd[@]}" image prune -f >/dev/null 2>&1 || true
-  fi
-else
-  # Fallback path when prebuilt images were not loaded: stop services to leave room for sequential builds on 512 MB.
-  echo 'Building on the server. Stopping services to free memory.'
-  "${current_compose[@]}" stop
-  if ! "${compose[@]}" build keygen || ! "${compose[@]}" build web; then
-    echo 'Build failed. Restoring the earlier checkout and restarting existing containers.' >&2
-    git reset --keep "$previous"
-    "${current_compose[@]}" start
-    exit 1
-  fi
-
-  "${compose[@]}" up -d --no-build --wait --wait-timeout 180
-  curl --fail --silent --show-error --retry 10 --retry-delay 2 --retry-all-errors \
-    --max-time 5 --output /dev/null http://127.0.0.1:8088/api/registry/public/statistics
+echo 'Pulling the published backend and frontend images'
+if ! "${compose[@]}" pull --policy missing keygen web; then
+  echo 'Could not pull the published images. The running containers were left in place.' >&2
+  git reset --keep "$previous"
+  exit 1
 fi
 
-if [[ -n "$candidate_env" ]]; then
-  mv -- "$candidate_env" .env
-  candidate_env=
+echo 'Applying Compose changes and waiting for services'
+if ! "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 180 ||
+   ! curl --fail --silent --show-error --retry 10 --retry-delay 2 --retry-all-errors \
+     --max-time 5 --output /dev/null http://127.0.0.1:8088/api/registry/public/statistics ||
+   ! mv -- "$candidate_env" .env; then
+  echo 'Deployment failed. Restoring the earlier checkout and containers.' >&2
+  git reset --keep "$previous"
+  "${current_compose[@]}" up -d --no-build --pull never --wait --wait-timeout 180 || true
+  exit 1
 fi
+
 echo "Deployed $revision"

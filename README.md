@@ -118,6 +118,14 @@ docker build --add-host registry.npmjs.org:$IP -t born-registered-web ./web
 docker compose up -d
 ```
 
+## Deploy to EC2
+
+GitHub Actions publishes the backend and frontend images to GitHub Container Registry on pushes to `main`. The EC2 deploy pulls the exact image digests over HTTPS, then starts Compose with those images. Local development still uses `docker compose up --build`.
+
+The workflow uses the existing `LIGHTSAIL_HOST`, `LIGHTSAIL_SSH_KEY`, `LIGHTSAIL_KNOWN_HOSTS`, and `LIGHTSAIL_ENV` repository secrets. Keep the complete runtime environment in `LIGHTSAIL_ENV`. The server adds the current image references to its own `.env` after a successful deployment. GitHub supplies the registry credentials to the workflow automatically.
+
+For the first registry deployment, wait for any current deploy to finish. On EC2, run `git pull --ff-only origin main` in `~/Camdx` and confirm that the SSH launcher at `~/.local/bin/camdx-deploy` runs `bash "$HOME/Camdx/deploy/lightsail-deploy.sh"`. Then start a fresh **Build and deploy Camdx** run on `main`. A successful run ends with `Deployed <commit SHA>`.
+
 ## Tests
 
 ```bash
