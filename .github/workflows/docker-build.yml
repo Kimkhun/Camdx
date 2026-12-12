@@ -102,12 +102,13 @@ jobs:
           run_ssh() {
             local cmd=$1
             local input_file=$2
-            local attempt rc=0
+            local attempt rc
             for attempt in 1 2 3 4; do
-              set +e
-              ssh "${ssh_opts[@]}" -- "ubuntu@$LIGHTSAIL_HOST" "$cmd" < "$input_file"
-              rc=$?
-              set -e
+              if ssh "${ssh_opts[@]}" -- "ubuntu@$LIGHTSAIL_HOST" "$cmd" < "$input_file"; then
+                return 0
+              else
+                rc=$?
+              fi
               if [ "$rc" -ne 255 ] || [ "$attempt" -eq 4 ]; then
                 return "$rc"
               fi
@@ -116,10 +117,11 @@ jobs:
             done
           }
 
-          set +e
-          run_ssh "load-images:$GITHUB_SHA" dist-images/images.tar.gz
-          load_rc=$?
-          set -e
+          if run_ssh "load-images:$GITHUB_SHA" dist-images/images.tar.gz; then
+            load_rc=0
+          else
+            load_rc=$?
+          fi
 
           if [ "$load_rc" -eq 0 ]; then
             run_ssh "prebuilt-env:$GITHUB_SHA" "$ssh_dir/env"
