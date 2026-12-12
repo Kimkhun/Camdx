@@ -104,6 +104,9 @@ export type ChecklistInput = {
   /** The registrar's decision, once made. */
   paternity_basis: PaternityBasis | null;
   uploads: Upload[];
+  /** Where marriage_record / residence_record came from when it was the CamDX sandbox's MOI records, not our registry. */
+  marriage_source?: 'moi_sandbox';
+  residence_source?: 'moi_sandbox';
 };
 
 export type ChecklistRow = {
@@ -167,13 +170,14 @@ export function checklist(r: ChecklistInput, type: RegistrationType): ChecklistR
   // and an accepted proof of Khmer nationality (Praka 25a).
   const mother = r.mother_id_verified ? row('mother_identity', 'verified', 'national_id_service') : byUpload('mother_identity', () => row('mother_identity', 'missing', null));
   const nationality = r.mother_id_verified ? row('nationality', 'verified', 'national_id_service') : byUpload('nationality', () => row('nationality', 'missing', null));
-  const residence = r.residence_record ? row('residence', 'verified', 'residence_record') : byUpload('residence', () => row('residence', 'missing', null));
+  const marriageVia = r.marriage_source === 'moi_sandbox' ? 'moi_sandbox_marriage' : 'marriage_record';
+  const residence = r.residence_record ? row('residence', 'verified', r.residence_source === 'moi_sandbox' ? 'moi_sandbox_residence' : 'residence_record') : byUpload('residence', () => row('residence', 'missing', null));
 
   const basis = defaultPaternity(r);
   let paternity: ChecklistRow;
   if (r.paternity_basis === 'not_recorded' || !r.father_name) paternity = row('paternity', 'not_required', 'father_not_recorded');
   else if (r.paternity_basis) paternity = row('paternity', 'verified', `decided_${r.paternity_basis}`);
-  else if (r.marriage_record) paternity = row('paternity', 'verified', 'marriage_record');
+  else if (r.marriage_record) paternity = row('paternity', 'verified', marriageVia);
   // TODO(legal-check): is the facility's acknowledgement checkbox a "voluntary acknowledgement document" (Praka 23)?
   // Until confirmed it needs review, and the registrar records the acknowledgement with the mother's consent.
   else paternity = byUpload('paternity', () => (r.paternity_acknowledged ? row('paternity', 'review', 'acknowledged_at_facility') : row('paternity', 'missing', null)));
@@ -181,7 +185,7 @@ export function checklist(r: ChecklistInput, type: RegistrationType): ChecklistR
   let father: ChecklistRow;
   if (basis === 'not_recorded' && paternity.status !== 'missing') father = row('father_identity', 'not_required', 'father_not_recorded');
   // TODO(legal-check): we treat the marriage record as identifying the husband. Confirm with GDI.
-  else if (r.marriage_record) father = row('father_identity', 'verified', 'marriage_record');
+  else if (r.marriage_record) father = row('father_identity', 'verified', marriageVia);
   // The father acknowledges in person before the registrar, who sees his identity document then.
   else if (r.paternity_basis === 'acknowledged_before_registrar_with_mother_consent') father = row('father_identity', 'verified', 'shown_at_registrar');
   else father = byUpload('father_identity', () => (paternity.status === 'review'

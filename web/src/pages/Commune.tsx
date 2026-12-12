@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { api } from '../lib/api.ts';
 import { useI18n } from '../lib/i18n/index.tsx';
@@ -88,6 +88,20 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
     setRecord(emptyRecord());
     setError('');
   }, [id, setError]);
+
+  // What the family told the nurse at the hospital arrives with the notice: start from it, the registrar only confirms.
+  const prefilledFor = useRef('');
+  useEffect(() => {
+    if (!r || r.id !== id || prefilledFor.current === id) return;
+    prefilledFor.current = id;
+    setRecord({
+      mother_nationality: r.mother_nationality ?? '',
+      father_nationality: r.father_nationality ?? '',
+      father_dob: r.father_dob ? String(r.father_dob).slice(0, 10) : '',
+      mother_place_of_birth: r.mother_place_of_birth ?? '',
+      father_place_of_birth: r.father_place_of_birth ?? '',
+    });
+  }, [r, id]);
 
   if (loadError) return <Alert tone="red">{loadError}</Alert>;
   if (!r || r.id !== id) {
@@ -336,6 +350,9 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
                 {t('rec.title')} <LegalBasis refs={LEGAL.recordFields} />
               </p>
               <p className="text-xs text-[#596579]">{t('rec.optional')}</p>
+              {(r.mother_place_of_birth || r.father_nationality || r.father_dob || r.father_place_of_birth) && (
+                <p className="text-xs text-sky-800">{t('reg.recFromHospital')}</p>
+              )}
               <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="min-w-0 sm:col-span-2 rounded-md bg-[#f8fafc] px-3 py-2 text-sm">
                   <span className="text-xs font-semibold text-[#596579]">{t('rec.childNationality')}</span>

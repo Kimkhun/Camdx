@@ -54,6 +54,7 @@ CREATE TABLE audit_log (
   request_hash    TEXT NOT NULL,
   response_hash   TEXT NOT NULL,
   stripped_fields TEXT NOT NULL,
+  event           TEXT NOT NULL DEFAULT '',  -- EventNotification envelope (feature F); no personal data
   prev_hash       TEXT NOT NULL,
   entry_hash      TEXT NOT NULL
 );

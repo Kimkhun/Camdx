@@ -33,7 +33,8 @@ rules:
     service: registry/birth-notifications
     purposes: [CIVIL_REGISTRATION]
     # No weight: it stays on the hospital's notice. The live birth record (Prakas 3068, Praka 6) does not hold it.
-    request_fields: [birth_event_id, baby_ref, baby_name, baby_sex, born_at,
+    # event: the EventNotification envelope (feature F). It holds no personal data; the exchange logs it whole.
+    request_fields: [event, birth_event_id, baby_ref, baby_name, baby_sex, born_at,
                      mother_national_id, mother_name, mother_dob, mother_id_verified,
                      father_name, village_code, facility_code, facility_name, consent_given,
                      # Notice of live birth (Inter-Ministerial Prakas 4772, Praka 4)
@@ -43,19 +44,21 @@ rules:
                      # Asked by this prototype, not on the notice
                      parents_married, paternity_acknowledged,
                      # CamDX sandbox ids when the birth links to an existing MOH birth notice
-                     sandbox_birth_notice_id, sandbox_child_id]
+                     sandbox_birth_notice_id, sandbox_child_id,
+                     # Live birth record (Prakas 3068) details asked at the hospital, so the family need not go to the commune
+                     mother_place_of_birth, father_nationality, father_dob, father_place_of_birth]
     response_fields: [birth_event_id, received]
 
   - client: hospital
     service: nsaf/birth-notifications
     purposes: [FAMILY_PACKAGE_ELIGIBILITY]
-    request_fields: [birth_event_id, baby_ref, baby_dob, commune_code, mother_national_id]
+    request_fields: [event, birth_event_id, baby_ref, baby_dob, commune_code, mother_national_id]
     response_fields: [birth_event_id, received]
 
   - client: hospital
     service: immunization/birth-notifications
     purposes: [VACCINATION_SCHEDULE]
-    request_fields: [birth_event_id, baby_ref, baby_dob, baby_sex, facility_code]
+    request_fields: [event, birth_event_id, baby_ref, baby_dob, baby_sex, facility_code]
     response_fields: [birth_event_id, received]
 
   # ---- NSAF: a yes/no style answer only ----
@@ -63,7 +66,8 @@ rules:
     service: idpoor/households/check
     purposes: [FAMILY_PACKAGE_ELIGIBILITY]
     request_fields: [national_id, birth_event_id]
-    response_fields: [status]
+    # status: poor / vulnerable / pending / none. data_source: sandbox or local. Never the household or its members.
+    response_fields: [status, data_source]
 
   - client: nsaf
     service: registry/registration-status

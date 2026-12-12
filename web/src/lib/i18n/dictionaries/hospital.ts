@@ -162,6 +162,12 @@ export const hospitalEn = {
   'field.consent_given': "Mother informed",
   'field.sandbox_birth_notice_id': "Sandbox birth notice",
   'field.sandbox_child_id': "Sandbox child",
+  'field.event': "Event envelope (BIRTH_REPORTED)",
+  'hospital.recordHint': "for the birth record, if the family knows",
+  'hospital.dupTitle': "Possible duplicate",
+  'hospital.dupBody': "This mother already has a baby recorded within 24 hours of this time, and the type of birth does not explain it. If this is twins or triplets, set the type of birth first. If it is the same baby, do not send it again.",
+  'hospital.dupSendAnyway': "It is a different baby: send",
+  'hospital.dupCancel': "Cancel",
 } as const;
 
 export const hospitalKm: Record<keyof typeof hospitalEn, string> = {
@@ -328,4 +334,10 @@ export const hospitalKm: Record<keyof typeof hospitalEn, string> = {
   'field.consent_given': "បានជម្រាបម្តាយ",
   'field.sandbox_birth_notice_id': "លិខិតជូនដំណឹងកំណើតសាកល្បង",
   'field.sandbox_child_id': "កុមារក្នុងប្រព័ន្ធសាកល្បង",
+  'field.event': "ស្រោមសារព្រឹត្តិការណ៍ (BIRTH_REPORTED)",
+  'hospital.recordHint': "សម្រាប់សំបុត្របញ្ជាក់កំណើត បើគ្រួសារដឹង",
+  'hospital.dupTitle': "អាចស្ទួន",
+  'hospital.dupBody': "ម្តាយនេះមានទារកដែលបានកត់ត្រាក្នុងរយៈពេល ២៤ ម៉ោងនៃពេលនេះរួចហើយ ហើយប្រភេទកំណើតមិនពន្យល់ករណីនេះទេ។ បើជាកូនភ្លោះ ឬកូនភ្លោះបី សូមកំណត់ប្រភេទកំណើតជាមុន។ បើជាទារកដដែល សូមកុំផ្ញើម្តងទៀត។",
+  'hospital.dupSendAnyway': "ជាទារកផ្សេង៖ ផ្ញើ",
+  'hospital.dupCancel': "បោះបង់",
 };

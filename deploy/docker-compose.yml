@@ -78,10 +78,22 @@ services:
       - keys_nsaf:/keys/nsaf
       - keys_immunization:/keys/immunization
 
+  # One-shot: applies deploy/migrate.sql as the database admin (idempotent), then exits.
+  migrate:
+    image: postgres:16-alpine
+    depends_on: { postgres: { condition: service_healthy } }
+    environment: { PGPASSWORD: "${POSTGRES_PASSWORD:?}" }
+    command: [psql, -h, postgres, -U, postgres, -v, ON_ERROR_STOP=1, -q, -f, /migrate.sql]
+    volumes: [./deploy/migrate.sql:/migrate.sql:ro]
+    networks: [net_gateway]
+    restart: "no"
+
   gateway:
     <<: *app
     command: [node, gateway/src/index.ts]
-    depends_on: *depends
+    depends_on:
+      <<: *depends
+      migrate: { condition: service_completed_successfully }
     environment:
       <<: *env
       PORT: 4000

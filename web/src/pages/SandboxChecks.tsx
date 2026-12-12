@@ -121,7 +121,8 @@ export function SandboxChecks({ id }: { id: string }) {
                 </p>
                 {row.evidence.length ? (
                   <ul className="mt-1 space-y-0.5">
-                    {row.evidence.map((e, i) => <EvidenceLine key={i} e={e} />)}
+                    {/* A met row shows only what met it. Lost or expired documents matter only when nothing valid exists. */}
+                    {row.evidence.filter((e) => row.status !== 'ok' || e.ok).map((e, i) => <EvidenceLine key={i} e={e} />)}
                   </ul>
                 ) : (
                   <p className="mt-1 text-xs text-red-700">{t('sbx.nothingFound')}</p>

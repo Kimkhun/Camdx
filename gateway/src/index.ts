@@ -8,6 +8,7 @@ import { HttpError, createApp, demoMode, env, limit, start } from '../../shared/
 import { log } from '../../shared/src/mask.ts';
 import { loadPolicy } from '../../shared/src/policy.ts';
 import { signedHeaders } from '../../shared/src/signature.ts';
+import { SANDBOX_SNAPSHOT } from '../../shared/src/sandbox/mapping.ts';
 import { exchangeRoutes } from './core.ts';
 
 const NAME = 'gateway';
@@ -18,7 +19,7 @@ const policy = loadPolicy(env('POLICY_FILE'));
 const privateKey = loadPrivateKey(env('PRIVATE_KEY_FILE'));
 const urls = Object.fromEntries(Object.keys(policy.members).map((m) => [m, env(`${m.toUpperCase().replace('-', '_')}_URL`)]));
 
-const COLUMNS = ['seq', 'ts', 'message_id', 'client', 'service', 'purpose', 'user_id', 'result', 'status_code', 'reason', 'request_hash', 'response_hash', 'stripped_fields', 'prev_hash', 'entry_hash'] as const;
+const COLUMNS = ['seq', 'ts', 'message_id', 'client', 'service', 'purpose', 'user_id', 'result', 'status_code', 'reason', 'request_hash', 'response_hash', 'stripped_fields', 'event', 'prev_hash', 'entry_hash'] as const;
 
 // One append at a time, so each entry links to exactly one predecessor.
 let queue: Promise<unknown> = Promise.resolve();
@@ -26,7 +27,7 @@ function audit(data: AuditData): Promise<unknown> {
   const next = queue.then(async () => {
     const last = (await db.query('SELECT seq, entry_hash FROM audit_log ORDER BY seq DESC LIMIT 1')).rows[0];
     const entry = chainEntry(data, last ? { seq: Number(last.seq), entry_hash: last.entry_hash } : undefined);
-    await db.query(`INSERT INTO audit_log (${COLUMNS.join(',')}) VALUES (${COLUMNS.map((_, i) => `$${i + 1}`).join(',')})`, COLUMNS.map((c) => entry[c]));
+    await db.query(`INSERT INTO audit_log (${COLUMNS.join(',')}) VALUES (${COLUMNS.map((_, i) => `$${i + 1}`).join(',')})`, COLUMNS.map((c) => entry[c] ?? ''));
   });
   queue = next.catch((error) => log(NAME, `audit write failed: ${error.message}`));
   return next;
@@ -98,6 +99,22 @@ async function instruct(member: string, path: string, body: object) {
   if (!res.ok) throw new HttpError(502, `${member} answered ${res.status}`);
   return res.json() as Promise<any>;
 }
+
+// ───────── Feature G: data sources ─────────
+// Asks each agency system how its copy of the organizer's CamDX sandbox is doing: online or offline, how many records
+// of each kind, when it last refreshed. Counts and times only. Systems that do not read the sandbox answer 404.
+app.get('/api/gateway/data-sources', { preHandler: limit(30) }, async (req) => {
+  await auth.require(req);
+  const services = await Promise.all(Object.keys(urls).map(async (m) => {
+    try {
+      return { member: m, reads_sandbox: true, ...(await instruct(m, '/internal/meta/sandbox-status', {})) };
+    } catch (error) {
+      const notUsed = /answered 404/.test((error as Error).message);
+      return { member: m, reads_sandbox: !notUsed, unreachable: !notUsed };
+    }
+  }));
+  return { snapshot: SANDBOX_SNAPSHOT, services };
+});
 
 function requireDemo() {
   if (!demoMode()) throw new HttpError(403, 'demo mode is off');

@@ -124,6 +124,18 @@ export function resettable(app: FastifyInstance, member: Member, reseed: () => P
   });
 }
 
+/**
+ * Feature G: the exchange console asks each agency system how its copy of the organizer's sandbox is doing.
+ * Gateway-signed only. Returns counts and times, never records (and never the token).
+ */
+export function sandboxStatusRoute(app: FastifyInstance, member: Member, cache: { status: () => object }) {
+  const verify = gatewayOnly(app, member);
+  app.post('/internal/meta/sandbox-status', async (req) => {
+    verify('/internal/meta/sandbox-status', req.headers, req.rawBody);
+    return cache.status();
+  });
+}
+
 export const ACCESS_SCHEMA = `
   CREATE TABLE IF NOT EXISTS access_log (
     id BIGSERIAL PRIMARY KEY, birth_event_id UUID NOT NULL, action TEXT NOT NULL,

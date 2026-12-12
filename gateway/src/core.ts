@@ -4,7 +4,8 @@ import { randomUUID, createHash } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { AuditData } from '../../shared/src/audit.ts';
-import { sha256 } from '../../shared/src/crypto.ts';
+import { canonical, sha256 } from '../../shared/src/crypto.ts';
+import { eventEnvelope } from '../../shared/src/event.ts';
 import { rateLimiter } from '../../shared/src/http.ts';
 import { log, redact } from '../../shared/src/mask.ts';
 import { evaluate, filterFields, memberKey, serviceFromXroadId } from '../../shared/src/policy.ts';
@@ -55,6 +56,7 @@ export function exchangeRoutes(app: FastifyInstance, deps: GatewayDeps): void {
       request_hash: sha256(req.rawBody),
       response_hash: '',
       stripped_fields: '',
+      event: '',
     };
 
     reply.header('x-road-id', messageId).header('x-road-client', headerClient.slice(0, 120));
@@ -85,6 +87,19 @@ export function exchangeRoutes(app: FastifyInstance, deps: GatewayDeps): void {
     const requestFields = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? Object.keys(req.body) : [];
     const decision = evaluate(deps.policy, { client: client!, service: target.service, purpose: signature.parts.purpose, requestedFields, requestFields });
     if (!decision.allowed) return refuse(403, 'Server.ServerProxy.AccessDenied', decision.reason);
+
+    // 2b. Feature F: an EventNotification envelope, if the message carries one, must be well formed, name the real
+    //     sender, and be about the same subject as the payload. It holds no personal data, so it is logged whole.
+    const body = req.body as Record<string, unknown> | null;
+    if (body && typeof body === 'object' && 'event' in body) {
+      const parsed = eventEnvelope.safeParse(body.event);
+      if (!parsed.success) return refuse(400, 'Server.ClientProxy.InvalidEvent', 'malformed event envelope');
+      if (memberKey(deps.policy, parsed.data.source_id) !== client) return refuse(403, 'Server.ClientProxy.InvalidEvent', 'event source_id is not the sending member');
+      if ('birth_event_id' in body && body.birth_event_id !== parsed.data.correlation_id) {
+        return refuse(400, 'Server.ClientProxy.InvalidEvent', 'event correlation_id does not match the payload');
+      }
+      entry.event = canonical(parsed.data);
+    }
 
     // 3. Forward to the provider, signed by the gateway so the provider knows it came through here.
     //    A connection that fails before anything was sent (the provider is still starting) is tried once more.
@@ -123,14 +138,14 @@ export function exchangeRoutes(app: FastifyInstance, deps: GatewayDeps): void {
     // 4. Filter again, whatever the provider sent.
     const allowed = requestedFields.length ? requestedFields : decision.rule.response_fields;
     const filtered = filterFields(data, allowed);
-    const body = JSON.stringify(filtered.data);
-    Object.assign(entry, { result: 'ALLOWED', status_code: 200, response_hash: sha256(body), stripped_fields: filtered.stripped.join(', ') });
+    const answer = JSON.stringify(filtered.data);
+    Object.assign(entry, { result: 'ALLOWED', status_code: 200, response_hash: sha256(answer), stripped_fields: filtered.stripped.join(', ') });
     await deps.audit(entry);
 
     return reply
       .header('x-road-service', serviceId)
       .header('x-road-request-hash', createHash('sha512').update(req.rawBody).digest('base64'))
       .header('content-type', 'application/json; charset=utf-8')
-      .send(body);
+      .send(answer);
   });
 }

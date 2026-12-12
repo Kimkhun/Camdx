@@ -1,10 +1,11 @@
 import { z } from 'zod';
+import { eventEnvelope, sameBirth } from '../../../shared/src/event.ts';
 import { AUTH_SCHEMA, seedAccounts } from '../../../shared/src/auth.ts';
 import { loadPrivateKey } from '../../../shared/src/crypto.ts';
 import { connectDb, insertRows } from '../../../shared/src/db.ts';
 import { loadGeo } from '../../../shared/src/geo.ts';
 import { HttpError, createApp, env, start } from '../../../shared/src/http.ts';
-import { ACCESS_SCHEMA, exchangeClient, loadMember, provider, recordAccess, resettable } from '../../../shared/src/member.ts';
+import { ACCESS_SCHEMA, exchangeClient, loadMember, provider, recordAccess, resettable, sandboxStatusRoute } from '../../../shared/src/member.ts';
 import { encodeCertificate } from '../../../shared/src/qr.ts';
 import { checklist, childNationality, defaultPaternity, registrationType, workStatus } from '../../../shared/src/legal.ts';
 import { buildSeed, khDate } from '../../../shared/src/seed.ts';
@@ -164,6 +165,7 @@ const text = (max: number) => z.string().max(max).nullable().default(null);
 expose(
   'birth-notifications',
   z.strictObject({
+    event: eventEnvelope.optional(), // feature F: the EventNotification envelope
     birth_event_id: z.uuid(), baby_ref: z.string().max(20), baby_name: name, baby_sex: z.enum(['F', 'M']), born_at: z.iso.datetime(),
     mother_national_id: z.string().regex(NATIONAL_ID_PATTERN), mother_name: z.string().max(60),
     mother_dob: z.iso.date().nullable(), mother_id_verified: z.boolean(), father_name: name, village_code: z.string().max(40),
@@ -174,8 +176,15 @@ expose(
     mother_phone: text(20), father_phone: text(20),
     parents_married: z.boolean().nullable().default(null), paternity_acknowledged: z.boolean().default(false),
     sandbox_birth_notice_id: text(40), sandbox_child_id: text(40),
+    // Live birth record (Prakas 3068) details the family gave at the hospital, so nobody has to go to the commune.
+    // All optional; the mother's nationality is not asked: a verified Khmer ID card already shows it.
+    mother_place_of_birth: text(100), father_nationality: z.enum(['khmer', 'undetermined']).nullable().default(null),
+    father_dob: z.iso.date().nullable().default(null), father_place_of_birth: text(100),
   }),
-  async (b, ctx) => {
+  async (message, ctx) => {
+    sameBirth(message);
+    // The envelope was checked (and logged by the exchange); the registration stores the birth, not the envelope.
+    const { event: _event, ...b } = message;
     const village = geo.village(b.village_code);
     if (!village) throw new HttpError(400, 'unknown village code');
     const record = { ...b, paternity_basis: null };
@@ -212,6 +221,7 @@ expose(
   },
 );
 
+sandboxStatusRoute(app, member, sandbox);
 resettable(app, member, async () => {
   await db.query('TRUNCATE registrations, certificate_history, marriage_certificates, residence_records, document_uploads, deaths, parent_challenges, access_log');
   await seed();

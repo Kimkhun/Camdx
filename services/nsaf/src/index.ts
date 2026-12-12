@@ -2,19 +2,25 @@
 // It never stores the mother's full ID, the IDPoor category, or anything medical. The full ID arrives with the
 // hospital's notification only so NSAF can ask IDPoor; after that check NSAF keeps a masked ID (for staff to read)
 // and a salted hash (to match the same mother again), never the number itself.
+// Feature E: eligible = the household is IDPoor (asked of IDPoor through the exchange) OR the household is already in
+// the Family Package (the sandbox's FAMILY_PACKAGE coverage, read here at the moment of the check). Either way NSAF
+// keeps only yes/no: no household id, no IDPoor level, no programme record.
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { eventEnvelope, sameBirth } from '../../../shared/src/event.ts';
 import { AUTH_SCHEMA, seedAccounts, staffAuth } from '../../../shared/src/auth.ts';
 import { connectDb, insertRows } from '../../../shared/src/db.ts';
 import { loadGeo } from '../../../shared/src/geo.ts';
 import { HttpError, createApp, demoMode, env, start, uuidParam } from '../../../shared/src/http.ts';
-import { ACCESS_SCHEMA, exchangeClient, exposeAccessLog, gatewayOnly, loadMember, provider, recordAccess, resettable } from '../../../shared/src/member.ts';
+import { ACCESS_SCHEMA, exchangeClient, exposeAccessLog, gatewayOnly, loadMember, provider, recordAccess, resettable, sandboxStatusRoute } from '../../../shared/src/member.ts';
 import { keyedHash } from '../../../shared/src/crypto.ts';
 import { maskId } from '../../../shared/src/mask.ts';
 import { signedHeaders } from '../../../shared/src/signature.ts';
 import { xroadServiceId } from '../../../shared/src/policy.ts';
 import { buildSeed, khDate } from '../../../shared/src/seed.ts';
 import { NATIONAL_ID_PATTERN } from '../../../shared/src/sandbox/mapping.ts';
+import { sandboxFromEnv } from '../../../shared/src/sandbox/cache.ts';
+import { householdCoverage } from '../../../shared/src/sandbox/eligibility.ts';
 
 const NAME = 'nsaf';
 const PURPOSE = 'FAMILY_PACKAGE_ELIGIBILITY';
@@ -25,6 +31,8 @@ const db = await connectDb(NAME, `
     mother_id_masked TEXT, registered_on DATE, paid_at TIMESTAMPTZ, stopped_on DATE,
     received_at TIMESTAMPTZ NOT NULL DEFAULT now());
   ALTER TABLE cases ADD COLUMN IF NOT EXISTS mother_id_hash TEXT;
+  -- Where the yes/no came from: 'sandbox' (CamDX sandbox coverage) or 'local' (our own mock). Never the reason.
+  ALTER TABLE cases ADD COLUMN IF NOT EXISTS data_source TEXT;
   ${ACCESS_SCHEMA}
 `);
 const geo = loadGeo(env('DATA_DIR'), NAME);
@@ -34,6 +42,16 @@ const call = exchangeClient(member);
 const salt = process.env.NSAF_ID_SALT || createHash('sha256').update(member.privateKey.export({ format: 'der', type: 'pkcs8' })).digest('hex');
 const idHash = (nationalId: string) => keyedHash(salt, nationalId);
 const RECEIVED = { action: 'Checked Family Package eligibility', actor: 'NSAF' };
+const sandbox = sandboxFromEnv(NAME, ['identityDocuments', 'households', 'familyPackage']);
+void sandbox.start();
+
+/** Is the mother's household already in the Family Package (sandbox FAMILY_PACKAGE coverage)? null: not in the sandbox. */
+function inFamilyPackage(nationalId: string): boolean | null {
+  if (!sandbox.active()) return null;
+  const doc = sandbox.nationalIdDocument(nationalId);
+  if (!doc) return null;
+  return householdCoverage(sandbox.data(), doc.person_id, sandbox.data().familyPackage, khDate(Date.now())) === 'eligible';
+}
 
 async function seed() {
   const { births } = buildSeed(geo);
@@ -78,7 +96,9 @@ app.get('/api/nsaf/cases', async (req) => {
   const { rows } = await db.query('SELECT * FROM cases WHERE eligible ORDER BY received_at DESC LIMIT 200');
   const other = await db.query('SELECT count(*)::int AS n FROM cases WHERE eligible = false');
   await recordAccess(db, rows.map((r) => r.birth_event_id), { action: 'Viewed in benefits queue', actor: 'NSAF benefits officer', purpose: PURPOSE });
+  const s = sandbox.status();
   return {
+    data_source: s.data_source, offline: s.requested && s.data_source === 'local',
     not_eligible_count: other.rows[0].n,
     items: rows.map((r) => ({
       id: r.birth_event_id,
@@ -89,6 +109,7 @@ app.get('/api/nsaf/cases', async (req) => {
       commune_name_km: geo.communeName(r.commune_code, 'km'),
       mother_id_masked: r.mother_id_masked,
       eligible: true,
+      data_source: r.data_source ?? 'local',
       registration: r.registered_on ? 'registered' : 'awaiting',
       payment_status: paymentStatus(r),
     })),
@@ -113,17 +134,20 @@ const expose = provider(app, member);
 
 expose(
   'birth-notifications',
-  z.strictObject({ birth_event_id: z.uuid(), baby_ref: z.string().max(20), baby_dob: z.iso.date(), commune_code: z.string().max(40), mother_national_id: z.string().regex(NATIONAL_ID_PATTERN) }),
+  z.strictObject({ event: eventEnvelope.optional(), birth_event_id: z.uuid(), baby_ref: z.string().max(20), baby_dob: z.iso.date(), commune_code: z.string().max(40), mother_national_id: z.string().regex(NATIONAL_ID_PATTERN) }),
   async (b, ctx) => {
+    sameBirth(b);
     const existing = await db.query('SELECT eligible FROM cases WHERE birth_event_id=$1', [b.birth_event_id]);
     if (existing.rows[0]?.eligible == null) {
       const check = await call('idpoor/households/check', { national_id: b.mother_national_id, birth_event_id: b.birth_event_id }, { purpose: PURPOSE });
       if (!check.ok) throw new HttpError(502, 'IDPoor check unavailable, please send again');
-      const eligible = check.data.status === 'poor' || check.data.status === 'vulnerable';
+      const familyPackage = inFamilyPackage(b.mother_national_id);
+      const eligible = check.data.status === 'poor' || check.data.status === 'vulnerable' || familyPackage === true;
+      const source = check.data.data_source === 'sandbox' || familyPackage !== null ? 'sandbox' : 'local';
       await db.query(
-        `INSERT INTO cases (birth_event_id, eligible, baby_ref, date_of_birth, commune_code, mother_id_masked, mother_id_hash) VALUES ($1,$2,$3,$4,$5,$6,$7)
-         ON CONFLICT (birth_event_id) DO UPDATE SET eligible=$2, baby_ref=$3, date_of_birth=$4, commune_code=$5, mother_id_masked=$6, mother_id_hash=$7`,
-        [b.birth_event_id, eligible, ...(eligible ? [b.baby_ref, b.baby_dob, b.commune_code, maskId(b.mother_national_id), idHash(b.mother_national_id)] : [null, null, null, null, null])],
+        `INSERT INTO cases (birth_event_id, eligible, baby_ref, date_of_birth, commune_code, mother_id_masked, mother_id_hash, data_source) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+         ON CONFLICT (birth_event_id) DO UPDATE SET eligible=$2, baby_ref=$3, date_of_birth=$4, commune_code=$5, mother_id_masked=$6, mother_id_hash=$7, data_source=$8`,
+        [b.birth_event_id, eligible, ...(eligible ? [b.baby_ref, b.baby_dob, b.commune_code, maskId(b.mother_national_id), idHash(b.mother_national_id)] : [null, null, null, null, null]), source],
       );
       // From here on the full ID is not kept anywhere: not in the table, not in the log (log() redacts ID numbers).
     }
@@ -154,6 +178,7 @@ expose('death-registered', z.strictObject({ birth_event_ids: z.array(z.uuid()).m
 });
 
 exposeAccessLog(expose, db);
+sandboxStatusRoute(app, member, sandbox);
 resettable(app, member, async () => {
   await db.query('TRUNCATE cases, access_log');
   await seed();

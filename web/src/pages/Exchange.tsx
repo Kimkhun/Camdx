@@ -21,7 +21,7 @@ import {
 } from '../lib/ui.tsx';
 import type { AgencyKey, StaffSession } from '../lib/ui.tsx';
 
-type ExchangeNav = 'monitor' | 'audit' | 'policy';
+type ExchangeNav = 'monitor' | 'audit' | 'policy' | 'sources';
 
 type Warmup = { state: 'waking' | 'ready' | 'partial' | 'failed'; ms?: number; down?: string[] };
 
@@ -74,6 +74,8 @@ type Entry = {
   entry_hash: string;
   user_id: string;
   stripped_fields: string;
+  /** Feature F: the EventNotification envelope as JSON, '' if the message had none. */
+  event?: string;
 };
 
 type Policy = {
@@ -513,6 +515,89 @@ const ATTACK_KEYS: [string, TranslationKey][] = [
   ['forged', 'exchange.attackForged'],
 ];
 
+/** Feature F: the envelope a message carried. Logged whole because it holds no personal data. */
+function EventChip({ json }: { json: string }) {
+  const { t } = useI18n();
+  let ev: { event_type: string; subject_type: string; subject_ref: string; subject_version: number; correlation_id: string };
+  try {
+    ev = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  return (
+    <div className="mt-1 text-[11px] text-[#596579]" title={`${t('exchange.eventHint')}
+${json}`}>
+      <span className="rounded bg-primary-50 px-1.5 py-0.5 font-mono text-primary-700">
+        {t('exchange.eventTag', { type: ev.event_type, subject: ev.subject_type, ref: ev.subject_ref, version: ev.subject_version })}
+      </span>
+    </div>
+  );
+}
+
+type SourceStatus = {
+  member: string; reads_sandbox: boolean; unreachable?: boolean; data_source?: 'sandbox' | 'local'; requested?: boolean; online?: boolean;
+  last_refresh?: string | null; last_error?: string | null; counts?: Record<string, number>;
+};
+type Sources = { snapshot: { api_version: string; dataset: string; schema: string; snapshot_date: string }; services: SourceStatus[] };
+
+/** Feature G: which systems read the organizer's sandbox, online or not, how many records, last refresh. */
+function DataSources() {
+  const { t, label, formatDateTime } = useI18n();
+  const { data, error } = usePoll<Sources>(() => api('/api/gateway/data-sources'), 30_000);
+  if (error) return <Alert tone="red">{error}</Alert>;
+  if (!data) return null;
+  const s = data.snapshot;
+  const status = (x: SourceStatus): [string, 'green' | 'amber' | 'gray' | 'red'] =>
+    !x.reads_sandbox ? [t('exchange.sourcesNotUsed'), 'gray']
+      : x.unreachable ? [t('exchange.sourcesUnreachable'), 'red']
+        : x.data_source === 'sandbox' ? [t('exchange.sourcesOnline'), 'green']
+          : x.requested ? [t('exchange.sourcesOffline'), 'amber'] : [t('exchange.sourcesLocal'), 'gray'];
+  return (
+    <Card title={t('exchange.sourcesTitle')} subtitle={t('exchange.sourcesIntro')} icon="exchange" flush>
+      <p className="border-b border-[#E2E8F0] bg-[#f8fafc] px-5 py-2.5 text-xs text-[#4A5568]">
+        {t('exchange.sourcesSnapshot', { api: s.api_version, dataset: s.dataset, schema: s.schema, date: s.snapshot_date })}
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-max">
+          <thead className="border-b border-[#E2E8F0] bg-[#f8fafc]">
+            <tr>
+              {[t('exchange.sourcesSystem'), t('exchange.sourcesStatus'), t('exchange.sourcesRecords'), t('exchange.sourcesRefreshed')].map((h) => (
+                <th key={h} className="th">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#E2E8F0]/70">
+            {data.services.map((x) => {
+              const [text, tone] = status(x);
+              const node = NODE_COORDS[x.member];
+              return (
+                <tr key={x.member}>
+                  <td className="td font-semibold text-[#1d1d1f]">{node ? t(node.titleKey) : label(x.member)}</td>
+                  <td className="td">
+                    <Pill tone={tone}>{text}</Pill>
+                    {x.last_error && <div className="mt-1 max-w-xs text-[11px] whitespace-normal text-amber-800">{x.last_error}</div>}
+                  </td>
+                  <td className="td text-xs text-[#4A5568]">
+                    {x.counts && Object.keys(x.counts).length ? (
+                      <div className="flex max-w-md flex-wrap gap-1">
+                        {Object.entries(x.counts).map(([k, n]) => (
+                          <span key={k} className="rounded-full border border-[#E2E8F0] bg-white px-2 py-0.5 font-mono text-[11px]">{k} {n}</span>
+                        ))}
+                      </div>
+                    ) : '—'}
+                  </td>
+                  <td className="td text-xs whitespace-nowrap text-[#4A5568]">{x.last_refresh ? formatDateTime(x.last_refresh) : '—'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="border-t border-[#E2E8F0] px-5 py-2.5 text-xs text-[#596579]">{t('exchange.sourcesEvery')}</p>
+    </Card>
+  );
+}
+
 function AuditTable({
   rows,
   onlyDenied,
@@ -562,6 +647,7 @@ function AuditTable({
                 <span className="font-bold text-[#1d1d1f]">{e.client}</span>
                 <span className="mx-1.5 text-[#596579]">→</span>
                 <span className="font-mono text-xs text-[#4A5568]">{e.service}</span>
+                {e.event && <EventChip json={e.event} />}
               </td>
               <td className="td text-xs text-[#4A5568]">{label(e.purpose)}</td>
               <td className="td">
@@ -672,6 +758,7 @@ function Console({
       {(error || all.error) && <Alert tone="red">{error || all.error}</Alert>}
 
       {nav === 'policy' && policy.data && <PolicyTable policy={policy.data} />}
+      {nav === 'sources' && <DataSources />}
 
       {nav === 'audit' && (
         <Card
@@ -857,6 +944,7 @@ export default function Exchange() {
         { id: 'monitor', label: t('exchange.navMonitor'), icon: 'exchange' },
         { id: 'audit', label: t('exchange.navAudit'), icon: 'file', count: meta.total },
         { id: 'policy', label: t('exchange.navPolicy'), icon: 'shield', count: meta.rules },
+        { id: 'sources', label: t('exchange.navSources'), icon: 'info' },
       ]}
       activeNav={nav}
       onNavChange={(id) => setNav(id as ExchangeNav)}

@@ -146,6 +146,11 @@ const emptyForm = () => ({
   birth_type: 'single',
   birth_type_other: '',
   baby_name: '',
+  // Live birth record (Prakas 3068), asked here so the family does not have to go to the commune office.
+  mother_place_of_birth: '',
+  father_nationality: '',
+  father_dob: '',
+  father_place_of_birth: '',
   consent_given: false,
 });
 type Form = ReturnType<typeof emptyForm>;
@@ -230,7 +235,7 @@ const FIELD_GROUPS: [TranslationKey, string[]][] = [
   ['field.group.mother', ['mother_national_id', 'mother_name', 'mother_dob', 'mother_id_verified', 'mother_phone']],
   ['field.group.father', ['father_name', 'father_phone', 'parents_married', 'paternity_acknowledged']],
   ['field.group.place', ['village_code', 'commune_code', 'place_of_birth_type', 'place_of_birth_other', 'place_village_code', 'facility_type', 'facility_code', 'facility_name', 'attendant_type', 'attendant_other']],
-  ['field.group.record', ['birth_event_id', 'tracking_number', 'consent_given', 'sandbox_birth_notice_id', 'sandbox_child_id']],
+  ['field.group.record', ['event', 'birth_event_id', 'tracking_number', 'consent_given', 'sandbox_birth_notice_id', 'sandbox_child_id']],
 ];
 
 function FieldsSent({ fields }: { fields: string[] }) {
@@ -405,6 +410,7 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
         father_name: m.father,
         father_national_id: m.fatherId ?? '',
         father_phone: m.fatherPhone,
+        father_nationality: m.father ? 'khmer' : '',
         parents_married: m.married,
         born_at: m.bornOn ? `${m.bornOn}T09:00` : localNow(),
         baby_name: m.baby,
@@ -426,10 +432,15 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
   }, [demo.demo, villages, mothersReady, mothers, fill]);
   const currentMother = mothers.find((m) => m.key === current);
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
+  // Twin-aware duplicate check: the server answers 409 when this mother already has a baby within 24 hours that the
+  // birth type does not explain. The nurse can confirm it is a different baby and send again.
+  const [duplicate, setDuplicate] = useState(false);
+  const submit = (e?: FormEvent, confirmDifferent = false) => {
+    e?.preventDefault();
     void run('send', async () => {
-      const data = await api('/api/hospital/births', {
+      let data: any;
+      try {
+        data = await api('/api/hospital/births', {
         csrf: session.csrf,
         body: {
           ...form,
@@ -440,6 +451,11 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
           father_name: form.father_name.trim() || null,
           father_national_id: (form.father_name.trim() && form.father_national_id) || null,
           mother_phone: form.mother_phone.trim() || null,
+          mother_place_of_birth: form.mother_place_of_birth.trim() || null,
+          father_nationality: (form.father_name.trim() && form.father_nationality) || null,
+          father_dob: (form.father_name.trim() && form.father_dob) || null,
+          father_place_of_birth: (form.father_name.trim() && form.father_place_of_birth.trim()) || null,
+          not_duplicate: confirmDifferent,
           mother_first_name: form.mother_first_name.trim(),
           mother_last_name: form.mother_last_name.trim(),
           mother_dob: form.mother_dob || null,
@@ -451,7 +467,12 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
           parents_married: form.parents_married === 'yes' ? true : form.parents_married === 'no' ? false : null,
           paternity_acknowledged: form.parents_married === 'no' && !!form.father_name.trim() && form.paternity_acknowledged,
         },
-      });
+        });
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409 && /^possible duplicate/.test(err.message)) return setDuplicate(true);
+        throw err;
+      }
+      setDuplicate(false);
       setResult(data);
       setSubmission(newId());
       onSent();
@@ -709,6 +730,10 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                   </p>
                 )}
               </div>
+              <label className="label min-w-0 sm:col-span-2">
+                {t('rec.motherPlace')} <span className="hint">· {t('hospital.recordHint')}</span>
+                <input className="field" maxLength={100} value={form.mother_place_of_birth} onChange={(e) => set({ mother_place_of_birth: e.target.value })} />
+              </label>
             </div>
           </SectionBlock>
 
@@ -742,6 +767,30 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                   onBlur={() => lookupNotice(form.mother_national_id, form.father_national_id)}
                 />
               </label>
+              {/* Live birth record details about the father: only when he is named. */}
+              {form.father_name.trim() && (
+                <>
+                  <div className="min-w-0 sm:col-span-2">
+                    <span className="label">
+                      {t('rec.fatherNationality')} <span className="hint">· {t('hospital.recordHint')}</span>
+                    </span>
+                    <Choice
+                      name="father_nationality"
+                      value={form.father_nationality}
+                      onChange={(v) => set({ father_nationality: v })}
+                      options={[['khmer', t('rec.nat.khmer')], ['undetermined', t('rec.nat.undetermined')]]}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="label">{t('rec.fatherDob')}</span>
+                    <DatePicker value={form.father_dob} onChange={(v) => set({ father_dob: v })} ariaLabel={t('rec.fatherDob')} />
+                  </div>
+                  <label className="label min-w-0">
+                    {t('rec.fatherPlace')}
+                    <input className="field" maxLength={100} value={form.father_place_of_birth} onChange={(e) => set({ father_place_of_birth: e.target.value })} />
+                  </label>
+                </>
+              )}
               <div className="min-w-0 sm:col-span-2">
                 <span className="label">
                   {t('hn.married')} <span className="hint">· {t('hn.notOnNotice')}</span>
@@ -872,7 +921,18 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
               </span>
             </Checkbox>
 
-            {error && busy !== 'verify' && (
+            {duplicate && (
+              <div className="mt-3">
+                <Alert tone="amber" title={t('hospital.dupTitle')}>
+                  <p>{t('hospital.dupBody')}</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Button variant="secondary" className="text-xs" busy={busy === 'send'} onClick={() => submit(undefined, true)}>{t('hospital.dupSendAnyway')}</Button>
+                    <Button variant="ghost" className="text-xs" onClick={() => setDuplicate(false)}>{t('hospital.dupCancel')}</Button>
+                  </div>
+                </Alert>
+              </div>
+            )}
+            {error && (
               <div className="mt-3">
                 <Alert tone="red">{error}</Alert>
               </div>

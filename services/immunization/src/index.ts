@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { eventEnvelope, sameBirth } from '../../../shared/src/event.ts';
 import { AUTH_SCHEMA, seedAccounts, staffAuth } from '../../../shared/src/auth.ts';
 import { connectDb, insertRows } from '../../../shared/src/db.ts';
 import { loadGeo } from '../../../shared/src/geo.ts';
@@ -78,8 +79,9 @@ app.get('/api/immunization/newborns', async (req) => {
 const expose = provider(app, member);
 expose(
   'birth-notifications',
-  z.strictObject({ birth_event_id: z.uuid(), baby_ref: z.string().max(20), baby_dob: z.iso.date(), baby_sex: z.enum(['F', 'M']), facility_code: z.string().max(40) }),
+  z.strictObject({ event: eventEnvelope.optional(), birth_event_id: z.uuid(), baby_ref: z.string().max(20), baby_dob: z.iso.date(), baby_sex: z.enum(['F', 'M']), facility_code: z.string().max(40) }),
   async (b, ctx) => {
+    sameBirth(b);
     await db.query(
       `INSERT INTO newborns (birth_event_id, baby_ref, date_of_birth, sex, facility_code) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
       [b.birth_event_id, b.baby_ref, b.baby_dob, b.baby_sex, b.facility_code],

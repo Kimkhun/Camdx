@@ -19,6 +19,7 @@ import type { ChecklistInput, ChecklistRow, Nationality, RegistrationType } from
 import { khDate } from '../../../shared/src/seed.ts';
 import { NATIONAL_ID_PATTERN } from '../../../shared/src/sandbox/mapping.ts';
 import type { SandboxCache } from '../../../shared/src/sandbox/cache.ts';
+import { sandboxFacts } from '../../../shared/src/sandbox/facts.ts';
 import { birthServiceRequirements, sandboxChecklist } from '../../../shared/src/sandbox/checklist.ts';
 import type { CivilRecord, Residence } from '../../../shared/src/sandbox/types.ts';
 
@@ -36,8 +37,22 @@ export const REGISTRAR = 'Commune registrar';
 const UIC_DELAY_MS = 600;
 
 /** The facts the document checklist is worked out from (shared/src/legal.ts). */
+/** The registry's view of the organizer's sandbox, set by registryRoutes(). Absent in unit tests and local mode. */
+let sandboxRef: SandboxCache | undefined;
+
+/** The sandbox's MOI facts for this mother (marriage, residence), or null when she is not in the sandbox. */
+function moiFacts(nationalId: string) {
+  if (!sandboxRef?.active()) return null;
+  const doc = sandboxRef.nationalIdDocument(nationalId);
+  return doc ? sandboxFacts(sandboxRef.data(), doc.person_id) : null;
+}
+
 export async function recordFacts(db: Db, r: any): Promise<ChecklistInput> {
   const has = async (table: string) => (await db.query(`SELECT 1 FROM ${table} WHERE mother_national_id=$1`, [r.mother_national_id])).rows.length > 0;
+  // Our own registry first; otherwise the CamDX sandbox's MOI records, so both checklists agree.
+  const moi = r.mother_national_id ? moiFacts(r.mother_national_id) : null;
+  const marriageHere = await has('marriage_certificates');
+  const residenceHere = await has('residence_records');
   const uploads = r.birth_event_id
     ? (await db.query('SELECT category, document_type, status FROM document_uploads WHERE birth_event_id=$1', [r.birth_event_id])).rows
     : [];
@@ -45,11 +60,13 @@ export async function recordFacts(db: Db, r: any): Promise<ChecklistInput> {
     facility_notice: true, // every record here arrived as a health facility's notice of live birth
     mother_id_verified: r.mother_id_verified,
     father_name: r.father_name,
-    marriage_record: await has('marriage_certificates'),
+    marriage_record: marriageHere || !!moi?.marriage,
     paternity_acknowledged: !!r.paternity_acknowledged,
-    residence_record: await has('residence_records'),
+    residence_record: residenceHere || !!moi?.residence,
     paternity_basis: r.paternity_basis ?? null,
     uploads,
+    ...(!marriageHere && moi?.marriage ? { marriage_source: 'moi_sandbox' as const } : {}),
+    ...(!residenceHere && moi?.residence ? { residence_source: 'moi_sandbox' as const } : {}),
   };
 }
 
@@ -80,6 +97,8 @@ function rowTimes(r: any, rows: ChecklistRow[], uploads: { category: string; upl
       // Looked up in the registry's own records when the record is opened (or when it was registered).
       case 'marriage_record':
       case 'residence_record':
+      case 'moi_sandbox_marriage':
+      case 'moi_sandbox_residence':
         at = iso(r.registered_at ?? new Date());
         break;
       case 'upload_accepted':
@@ -143,6 +162,7 @@ export function suppress(births: number, parts: number[], minimum: number): { bi
 
 export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
   const { db, geo, call } = deps;
+  sandboxRef = deps.sandbox;
 
   const hasMarriage = async (nationalId: string) => (await db.query('SELECT 1 FROM marriage_certificates WHERE mother_national_id=$1', [nationalId])).rows.length > 0;
   const villageLabel = (code: string | null, lang: 'en' | 'km') => {
@@ -198,7 +218,7 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
       mother_address_km: village && [village.village_name_kh || village.village_name,
         village.commune_name_kh || village.commune_name, village.district_name_kh || village.district_name,
         village.province_name_kh || village.province_name].join(', '),
-      has_marriage_certificate: await hasMarriage(record.mother_national_id),
+      has_marriage_certificate: (await hasMarriage(record.mother_national_id)) || !!moiFacts(record.mother_national_id)?.marriage,
       place_of_birth: villageLabel(record.place_village_code, 'en'),
       place_of_birth_km: villageLabel(record.place_village_code, 'km'),
       ...(await legalView(db, record)),
@@ -284,7 +304,11 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
       throw new HttpError(400, "the father's date of birth must be before the child's");
     }
     const motherNationality: Nationality = input.mother_nationality ?? (await legalView(db, record)).mother_nationality_default;
-    const fatherNationality: Nationality | null = fatherKept ? (input.father_nationality ?? null) : null;
+    // What the registrar confirmed, else what the family told the hospital (sent with the notice), else nothing.
+    const fatherNationality: Nationality | null = fatherKept ? (input.father_nationality !== undefined ? input.father_nationality : record.father_nationality ?? null) : null;
+    const fatherDob = fatherKept ? (input.father_dob !== undefined ? input.father_dob : record.father_dob ? khDate(record.father_dob) : null) : null;
+    const motherPlace = input.mother_place_of_birth !== undefined ? input.mother_place_of_birth || null : record.mother_place_of_birth ?? null;
+    const fatherPlace = fatherKept ? (input.father_place_of_birth !== undefined ? input.father_place_of_birth || null : record.father_place_of_birth ?? null) : null;
     const child = childNationality(motherNationality, fatherNationality);
 
     // Praka 27(2)-(3): the commune registrar asks the district registrar for the child's UIC, and registers only once
@@ -308,8 +332,8 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
        WHERE birth_event_id=$1 AND status <> 'registered' RETURNING *`,
       [record.birth_event_id, number, qr, issued.toISOString(), session.subject, basis, type,
         type === 'on_time' ? null : input.late_reason, type === 'delayed' ? input.witness_name : null,
-        child, motherNationality, fatherNationality, fatherKept ? (input.father_dob ?? null) : null,
-        input.mother_place_of_birth || null, fatherKept ? (input.father_place_of_birth || null) : null,
+        child, motherNationality, fatherNationality, fatherDob,
+        motherPlace, fatherPlace,
         uic, uicRequested.toISOString(), uicReceived.toISOString()],
     );
     if (!updated.rows[0]) throw new HttpError(409, 'already registered');

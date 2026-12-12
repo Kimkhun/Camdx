@@ -7,7 +7,8 @@ import type { Session } from '../../../shared/src/auth.ts';
 import { connectDb, insertRows } from '../../../shared/src/db.ts';
 import { loadGeo } from '../../../shared/src/geo.ts';
 import { HttpError, createApp, demoMode, env, limit, rateLimiter, start, uuidParam } from '../../../shared/src/http.ts';
-import { ACCESS_SCHEMA, exchangeClient, exposeAccessLog, loadMember, provider, recordAccess, resettable } from '../../../shared/src/member.ts';
+import { birthReported } from '../../../shared/src/event.ts';
+import { ACCESS_SCHEMA, exchangeClient, exposeAccessLog, loadMember, provider, recordAccess, resettable, sandboxStatusRoute } from '../../../shared/src/member.ts';
 import { maskId } from '../../../shared/src/mask.ts';
 import { sandboxFromEnv } from '../../../shared/src/sandbox/cache.ts';
 import { demoMothers, linkDemos } from '../../../shared/src/sandbox/demo.ts';
@@ -43,6 +44,11 @@ const db = await connectDb(NAME, `
   ALTER TABLE births ADD COLUMN IF NOT EXISTS sandbox_mother_id TEXT;
   ALTER TABLE births ADD COLUMN IF NOT EXISTS sandbox_child_id TEXT;
   ALTER TABLE births ADD COLUMN IF NOT EXISTS sandbox_birth_notice_id TEXT;
+  -- Live birth record (Prakas 3068) details, asked here so the family does not have to go to the commune office.
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS mother_place_of_birth TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS father_nationality TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS father_dob DATE;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS father_place_of_birth TEXT;
   CREATE TABLE IF NOT EXISTS deliveries (
     event_id UUID NOT NULL, agency TEXT NOT NULL, status TEXT NOT NULL, error TEXT, attempts INT NOT NULL DEFAULT 0,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (event_id, agency));
@@ -95,6 +101,9 @@ await seedAccounts(db, [
 function payloadFor(agency: Agency, b: any) {
   const village = geo.village(b.village_code)!;
   const born_at = new Date(b.born_at).toISOString();
+  // Feature F: the sandbox's EventNotification envelope on every message. No personal data in it, so the exchange
+  // can log it whole; the three messages about one birth share its correlation_id (our birth event id).
+  const event = birthReported(b, member.id);
   switch (agency) {
     case 'registry':
       return {
@@ -102,6 +111,7 @@ function payloadFor(agency: Agency, b: any) {
         purpose: 'CIVIL_REGISTRATION',
         body: {
           // No weight_grams: the registry does not need it. It stays in the hospital's own copy of the notice.
+          event,
           birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, baby_name: b.baby_name, baby_sex: b.baby_sex, born_at,
           mother_national_id: b.mother_national_id, mother_name: b.mother_name, mother_dob: b.mother_dob,
           mother_id_verified: b.mother_id_verified, father_name: b.father_name, village_code: b.village_code,
@@ -115,19 +125,22 @@ function payloadFor(agency: Agency, b: any) {
           parents_married: b.parents_married, paternity_acknowledged: b.paternity_acknowledged,
           // Sandbox ids when this birth was linked to an existing MOH birth notice (feature C); null otherwise.
           sandbox_birth_notice_id: b.sandbox_birth_notice_id ?? null, sandbox_child_id: b.sandbox_child_id ?? null,
+          // Live birth record (Prakas 3068) details the family gave the nurse; null when not given.
+          mother_place_of_birth: b.mother_place_of_birth ?? null, father_nationality: b.father_nationality ?? null,
+          father_dob: b.father_dob ? khDate(b.father_dob) : null, father_place_of_birth: b.father_place_of_birth ?? null,
         },
       };
     case 'nsaf':
       return {
         service: 'nsaf/birth-notifications',
         purpose: 'FAMILY_PACKAGE_ELIGIBILITY',
-        body: { birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, baby_dob: khDate(born_at), commune_code: village.commune_code, mother_national_id: b.mother_national_id },
+        body: { event, birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, baby_dob: khDate(born_at), commune_code: village.commune_code, mother_national_id: b.mother_national_id },
       };
     case 'immunization':
       return {
         service: 'immunization/birth-notifications',
         purpose: 'VACCINATION_SCHEDULE',
-        body: { birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, baby_dob: khDate(born_at), baby_sex: b.baby_sex, facility_code: b.facility_code },
+        body: { event, birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, baby_dob: khDate(born_at), baby_sex: b.baby_sex, facility_code: b.facility_code },
       };
   }
 }
@@ -256,8 +269,19 @@ const birthBody = z.strictObject({
   attendant_other: otherText,
   parents_married: z.boolean().nullable().default(null),
   paternity_acknowledged: z.boolean().default(false),
+  // Live birth record (Prakas 3068): optional, whatever the family can tell the nurse.
+  mother_place_of_birth: z.string().trim().max(100).nullable().default(null),
+  father_nationality: z.enum(['khmer', 'undetermined']).nullable().default(null),
+  father_dob: z.iso.date().nullable().default(null),
+  father_place_of_birth: z.string().trim().max(100).nullable().default(null),
+  // The nurse confirmed this is a different baby after the possible-duplicate warning.
+  not_duplicate: z.boolean().default(false),
   consent_given: z.literal(true, { error: 'the mother must be informed before sending' }),
 });
+
+/** How many babies one delivery of this type can have. */
+const BABIES: Record<string, number> = { single: 1, twin: 2, triplet: 3, quadruplet: 4, other: 99 };
+const DUPLICATE_WARNING = 'possible duplicate birth: this mother already has a baby recorded within 24 hours of this time';
 
 app.post('/api/hospital/births', async (req) => {
   const session = await auth.require(req);
@@ -275,12 +299,28 @@ app.post('/api/hospital/births', async (req) => {
   }
   const age = Date.now() - new Date(input.born_at).getTime();
   if (age < -5 * 60_000 || age > 60 * 86_400_000) throw new HttpError(400, 'birth time must be within the last 60 days and not in the future');
+  if (input.father_dob && (input.father_dob >= input.born_at.slice(0, 10) || input.father_dob < '1900-01-01')) {
+    throw new HttpError(400, "the father's date of birth must be before the child's");
+  }
 
   // Double-click protection uses the form's own id, never "same mother, same time" — twins are two births.
   const existing = await db.query('SELECT birth_event_id, created_by FROM births WHERE submission_id=$1', [input.submission_id]);
   if (existing.rows[0] && existing.rows[0].created_by !== session.subject) throw new HttpError(409, 'this form was already used');
   const id: string = existing.rows[0]?.birth_event_id ?? randomUUID();
   const userId = `hospital:${session.subject}`;
+
+  // Duplicate check, aware of multiple births: the same mother within 24 hours is expected for twins (2), triplets (3)
+  // or quadruplets (4) of the same type, and a likely duplicate otherwise. The nurse can still confirm a different baby.
+  if (!existing.rows[0] && !input.not_duplicate) {
+    const near = await db.query(
+      "SELECT birth_type FROM births WHERE mother_national_id=$1 AND abs(extract(epoch FROM born_at - $2::timestamptz)) < 86400",
+      [input.mother_national_id, input.born_at],
+    );
+    const n = near.rows.length;
+    if (n && (n >= BABIES[input.birth_type] || near.rows.some((r) => (r.birth_type ?? 'single') !== input.birth_type))) {
+      throw new HttpError(409, DUPLICATE_WARNING);
+    }
+  }
 
   if (!existing.rows[0]) {
     // Never trust the browser's tick: run the e-KYC check again here. Without names and a birth date it cannot pass.
@@ -308,6 +348,10 @@ app.post('/api/hospital/births', async (req) => {
       father_national_id: input.father_name ? input.father_national_id : null,
       sandbox_mother_id: sandboxPerson(input.mother_national_id),
       sandbox_child_id: linked?.child_id ?? null, sandbox_birth_notice_id: linked?.notice_id ?? null,
+      mother_place_of_birth: input.mother_place_of_birth || null,
+      father_nationality: input.father_name ? input.father_nationality : null,
+      father_dob: input.father_name ? input.father_dob : null,
+      father_place_of_birth: input.father_name ? input.father_place_of_birth || null : null,
     }]);
   }
   const { rows } = await db.query('SELECT * FROM births WHERE birth_event_id=$1', [id]);
@@ -386,6 +430,7 @@ app.post('/api/hospital/deaths', async (req) => {
 
 const expose = provider(app, member);
 exposeAccessLog(expose, db);
+sandboxStatusRoute(app, member, sandbox);
 resettable(app, member, async () => {
   await db.query('TRUNCATE births, deliveries, deaths, access_log');
   await seed();

@@ -16,13 +16,19 @@ export type AuditData = {
   request_hash: string;
   response_hash: string;
   stripped_fields: string;
+  /**
+   * Feature F: the EventNotification envelope carried by the message, as canonical JSON ('' when there was none).
+   * Together with request_hash (the hash of the payload) it is all the exchange keeps about a message.
+   */
+  event?: string;
 };
 
 export type AuditEntry = AuditData & { seq: number; prev_hash: string; entry_hash: string };
 
 export function entryHash(entry: Omit<AuditEntry, 'entry_hash'>): string {
-  const { entry_hash: _ignored, ...rest } = entry as AuditEntry;
-  return sha256(canonical(rest));
+  const { entry_hash: _ignored, event, ...rest } = entry as AuditEntry;
+  // Entries written before envelopes existed have no event: hash them exactly as they were hashed then.
+  return sha256(canonical(event ? { ...rest, event } : rest));
 }
 
 export function chainEntry(data: AuditData, previous: { seq: number; entry_hash: string } | undefined): AuditEntry {

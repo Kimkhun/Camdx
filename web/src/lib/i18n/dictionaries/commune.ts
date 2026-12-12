@@ -120,6 +120,7 @@ export const communeEn = {
   "sbx.ev.ourNotice": "Notice of live birth {no}",
   "sbx.ev.sandboxNotice": "MOH birth notice {id} ({status}), child {child}",
   "sbx.ev.application": "Birth registration application {id}: {status}",
+  'reg.recFromHospital': "Filled in from what the family told the nurse at the hospital. Check and correct if needed.",
 } as const;
 
 export const communeKm: Record<keyof typeof communeEn, string> = {
@@ -244,4 +245,5 @@ export const communeKm: Record<keyof typeof communeEn, string> = {
   "sbx.ev.ourNotice": "លិខិតជូនដំណឹងកំណើតរស់ {no}",
   "sbx.ev.sandboxNotice": "លិខិតជូនដំណឹងកំណើតក្រសួងសុខាភិបាល {id} ({status}) កុមារ {child}",
   "sbx.ev.application": "ពាក្យស្នើសុំចុះបញ្ជីកំណើត {id}៖ {status}",
+  'reg.recFromHospital': "បំពេញតាមព័ត៌មានដែលគ្រួសារបានប្រាប់គិលានុបដ្ឋាយិកានៅមន្ទីរពេទ្យ។ សូមពិនិត្យ និងកែតម្រូវបើចាំបាច់។",
 };

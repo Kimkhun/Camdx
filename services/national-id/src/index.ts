@@ -8,7 +8,7 @@ import { connectDb, insertRows } from '../../../shared/src/db.ts';
 import { loadGeo } from '../../../shared/src/geo.ts';
 import { createApp, env, start } from '../../../shared/src/http.ts';
 import { maskId, log } from '../../../shared/src/mask.ts';
-import { ACCESS_SCHEMA, exposeAccessLog, loadMember, provider, recordAccess, resettable } from '../../../shared/src/member.ts';
+import { ACCESS_SCHEMA, exposeAccessLog, loadMember, provider, recordAccess, resettable, sandboxStatusRoute } from '../../../shared/src/member.ts';
 import { sandboxFromEnv } from '../../../shared/src/sandbox/cache.ts';
 import { compareIdentity, splitLocalName } from '../../../shared/src/sandbox/ekyc.ts';
 import type { StoredIdentity } from '../../../shared/src/sandbox/ekyc.ts';
@@ -99,6 +99,7 @@ expose(
   },
 );
 exposeAccessLog(expose, db);
+sandboxStatusRoute(app, member, sandbox);
 resettable(app, member, async () => {
   await db.query('TRUNCATE citizens, access_log, identity_checks');
   await seed();

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../lib/api.ts';
 import { useI18n } from '../lib/i18n/index.tsx';
 import type { TranslationKey } from '../lib/i18n/index.tsx';
-import { AgencyShell, Alert, Button, Card, Empty, Pill, Table, useAction, usePoll } from '../lib/ui.tsx';
+import { AgencyShell, Alert, Button, Card, DataSourceBadge, Empty, Pill, SandboxTag, Table, useAction, usePoll } from '../lib/ui.tsx';
 import type { StaffSession, Tone } from '../lib/ui.tsx';
 
 const PAYMENT_KEYS: Record<string, [Tone, TranslationKey]> = {
@@ -58,8 +58,11 @@ function Queue({
         flush
         action={
           data && (
-            <span className="rounded-full bg-[#f8fafc] px-3 py-1 text-xs font-medium text-[#596579] ring-1 ring-[#E2E8F0]">
-              {t('nsaf.notEligibleCount', { count: data.not_eligible_count })}
+            <span className="flex flex-wrap items-center gap-2">
+              <DataSourceBadge info={data} />
+              <span className="rounded-full bg-[#f8fafc] px-3 py-1 text-xs font-medium text-[#596579] ring-1 ring-[#E2E8F0]">
+                {t('nsaf.notEligibleCount', { count: data.not_eligible_count })}
+              </span>
             </span>
           )
         }
@@ -91,6 +94,8 @@ function Queue({
                   <td className="td font-mono text-sm text-[#4A5568]">{c.mother_id_masked}</td>
                   <td className="td">
                     <Pill tone={meta?.[0]}>{meta ? t(meta[1]) : c.payment_status}</Pill>
+                    {/* Feature E: the yes/no came from CamDX sandbox coverage (IDPoor or Family Package). Never why. */}
+                    {c.data_source === 'sandbox' && <SandboxTag />}
                     <div className="mt-1 text-xs text-[#596579]">
                       {c.registration === 'registered' ? t('nsaf.regRegistered') : t('nsaf.regAwaiting')}
                     </div>

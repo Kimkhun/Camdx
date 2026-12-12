@@ -103,6 +103,8 @@ const submission = {
   // Prakas 4772 Praka 4 notice fields
   place_of_birth_type: 'facility', attendant_type: 'midwife', birth_type: 'twin', mother_phone: '000 000 001', father_phone: '000 000 002',
   parents_married: true,
+  // Live birth record details, asked at the hospital (the family does not go to the commune office)
+  mother_place_of_birth: 'Phnom Penh', father_nationality: 'khmer', father_dob: '1982-05-04',
 };
 const homeNoVillage = await nurse.post('/api/hospital/births', { ...submission, submission_id: randomUUID(), place_of_birth_type: 'home' });
 check('a home birth needs the village where it took place', homeNoVillage.status === 400, homeNoVillage.data);
@@ -131,6 +133,7 @@ check('record is in commune A inbox', (await registrar.get('/api/registry/record
 check('not in commune B inbox', !(await registrarB.get('/api/registry/records')).data.items.some((r: any) => r.id === id));
 check('commune B gets 403 on the record', (await registrarB.get(`/api/registry/records/${id}`)).status === 403);
 const detail = await registrar.get(`/api/registry/records/${id}`);
+check('live birth record details from the hospital reach the registrar', detail.data.mother_place_of_birth === 'Phnom Penh' && detail.data.father_nationality === 'khmer', detail.data);
 check('registrar sees the prefilled record', detail.data.mother_national_id === 'DOC-0184' && detail.data.mother_id_verified && detail.data.status === 'new', detail.data);
 check('same instant of birth at the hospital and the registry (stored in UTC)', new Date(detail.data.born_at).getTime() === new Date(submission.born_at).getTime(), [detail.data.born_at, submission.born_at]);
 check('the registry record holds no weight', detail.data.weight_grams === null, detail.data.weight_grams);
@@ -155,6 +158,9 @@ section('NSAF officer');
 const cases = await nsaf.get('/api/nsaf/cases');
 const mine = cases.data.items.find((c: any) => c.id === id);
 check('ready for delivery payment', mine?.payment_status === 'ready_for_payment', mine);
+if (demoMothers.data.data_source === 'sandbox') {
+  check('E: eligibility came from CamDX sandbox coverage (NSAF sees only the source, not the reason)', mine?.data_source === 'sandbox' && !('household_id' in mine), mine);
+}
 check('no names, address, full ID or poverty category', !/TEP Dara|TEP Socheata|Socheata|DOC-0184|Village|"poor"|vulnerable/.test(cases.text), cases.text.slice(0, 200));
 check('payment confirmed with the registry, then paid', (await nsaf.post(`/api/nsaf/cases/${id}/pay`)).status === 200);
 
@@ -299,6 +305,7 @@ if (demoMothers.data.data_source === 'sandbox') {
   const linked = await nurse.post('/api/hospital/births', {
     ...submission, submission_id: randomUUID(), birth_type: 'single', mother_national_id: tep.national_id, mother_first_name: tep.first_name,
     mother_last_name: tep.last_name, mother_dob: tep.dob, father_name: 'OUK Kosal', father_national_id: 'DOC-0007', parents_married: null,
+    born_at: `${link.data.match.birth_date}T02:00:00.000Z`, // the notice's birth date: a different baby from TEP's twins today
   });
   check('C: the birth is linked to the sandbox notice; our own reference is kept', linked.data.linked?.notice_id === 'BIRTH-NOTICE-0007' && /^BR-/.test(linked.data.baby_ref ?? 'BR-'), linked.data);
   const sc = await registrar.get(`/api/registry/records/${linked.data.id}/sandbox-checks`);
@@ -322,6 +329,18 @@ section('Statistics');
 const stats = await new Client().get('/api/registry/public/statistics');
 check('counts only, no references or names', !/BR-|DOC-\d|Socheata|TEP /.test(stats.text), stats.text.slice(0, 200));
 
+section('Duplicate check knows about twins');
+const twinBase = { ...submission, mother_national_id: 'DOC-1006', mother_first_name: 'Kunthea', mother_last_name: 'Sar', mother_dob: '1997-09-18', birth_type: 'twin', father_name: 'Mech Sophea', born_at: new Date(Date.now() - 3_600_000).toISOString() };
+const twin1 = await nurse.post('/api/hospital/births', { ...twinBase, submission_id: randomUUID(), baby_name: 'Mech Sokha', baby_sex: 'F' });
+const twin2 = await nurse.post('/api/hospital/births', { ...twinBase, submission_id: randomUUID(), baby_name: 'Mech Sokhom', baby_sex: 'F' });
+check('two twins from one mother are both accepted', twin1.status === 200 && twin2.status === 200, [twin1.status, twin2.status]);
+const third = await nurse.post('/api/hospital/births', { ...twinBase, submission_id: randomUUID(), baby_name: 'Mech Sokhim', baby_sex: 'M' });
+check('a third "twin" is flagged as a possible duplicate (409)', third.status === 409 && /possible duplicate/.test(third.data.error), third.data);
+const single = await nurse.post('/api/hospital/births', { ...twinBase, birth_type: 'single', submission_id: randomUUID(), baby_name: 'Mech Dara', baby_sex: 'M' });
+check('a "single" birth next to them is flagged too', single.status === 409, single.data);
+const confirmed = await nurse.post('/api/hospital/births', { ...twinBase, birth_type: 'single', submission_id: randomUUID(), baby_name: 'Mech Dara', baby_sex: 'M', not_duplicate: true });
+check('the nurse can confirm it is a different baby', confirmed.status === 200, confirmed.data);
+
 section('Exchange console');
 for (const [scenario, status] of [['mother_address', 403], ['full_record', 403], ['wrong_purpose', 403], ['replay', 401], ['forged', 401]] as const) {
   const r = await admin.post('/api/gateway/demo/attempt', { scenario });
@@ -330,6 +349,17 @@ for (const [scenario, status] of [['mother_address', 403], ['full_record', 403],
 const audit = await admin.get('/api/gateway/audit');
 check('denials are in the audit log with the reason', audit.data.items.some((e: any) => e.result === 'DENIED' && e.reason === 'field mother_address not allowed for NSAF / purpose FAMILY_PACKAGE_ELIGIBILITY'));
 check('audit log holds no national IDs or names', !/DOC-\d{4}|TEP Dara|Socheata/.test(audit.text));
+const births = audit.data.items.filter((e: any) => e.result === 'ALLOWED' && /\/birth-notifications$/.test(e.service));
+const env = births.map((e: any) => (e.event ? JSON.parse(e.event) : null));
+check('F: every birth message is logged with its EventNotification envelope', births.length > 0 && env.every((v: any) => v?.event_type === 'BIRTH_REPORTED' && v.subject_type === 'BirthNotice' && v.source_id === 'KH-DEMO/GOV/MOH/hospital-system'), env.slice(0, 3));
+check('F: the three messages of one birth share a correlation_id', ['registry', 'nsaf', 'immunization'].every((a) => births.some((e: any, i: number) => e.service === `${a}/birth-notifications` && env[i].correlation_id === confirmed.data.id)), confirmed.data.id);
+const sources = await admin.get('/api/gateway/data-sources');
+const src = (m: string) => sources.data.services?.find((x: any) => x.member === m);
+check('G: data sources list every system; immunization does not read the sandbox', sources.status === 200 && src('hospital')?.reads_sandbox === true && src('immunization')?.reads_sandbox === false && sources.data.snapshot.snapshot_date === '2026-12-02', sources.data);
+if (demoMothers.data.data_source === 'sandbox') {
+  check('G: the hospital copy is online with record counts', src('hospital').data_source === 'sandbox' && src('hospital').counts.people > 0, src('hospital'));
+}
+check('G: no token or records in the data sources answer', !/camdx_|Bearer|Socheata|DOC-\d/.test(sources.text));
 check('no errors in the exchange', !audit.data.items.some((e: any) => e.result === 'ERROR'), audit.data.items.filter((e: any) => e.result === 'ERROR'));
 check('chain is intact', (await admin.post('/api/gateway/verify-integrity')).data.intact === true);
 await admin.post('/api/gateway/demo/tamper');
