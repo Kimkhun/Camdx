@@ -116,6 +116,19 @@ function areaOf(d: Partial<Snapshot>, areaId: string | undefined): { name: strin
   return { name: area ? (area.name_en ?? area.name_kh) : null, name_kh: area?.name_kh ?? null };
 }
 
+/** A person's own birth notice is the source for birthplace. Household and residence areas are independent. */
+export function sandboxBirthplace(d: Partial<Snapshot>, personId: string | null | undefined): string | null {
+  const person = d.people?.find((row) => row.id === personId);
+  if (!person) return null;
+  const areas = new Set(d.birthNotices?.filter((notice) => notice.child_id === person.id && notice.birth_date === person.dob)
+    .map((notice) => notice.area_id));
+  if (areas.size !== 1) return null;
+  const areaId = areas.values().next().value;
+  const { address, address_kh } = fullAreaAddress(d, areaId);
+  const area = areaOf(d, areaId);
+  return [address, address_kh, area.name, area.name_kh].find((value) => value && value.length <= 100) ?? null;
+}
+
 function toPersonSummary(
   d: Partial<Snapshot>,
   p: Person,

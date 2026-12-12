@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Snapshot } from '../shared/src/sandbox/cache.ts';
-import { fullAreaAddress, resolveFamilyLinks } from '../shared/src/sandbox/family-links.ts';
+import { fullAreaAddress, resolveFamilyLinks, sandboxBirthplace } from '../shared/src/sandbox/family-links.ts';
 
 const x = 'ORGANIZATION-0001';
 const sampleSnapshot: Partial<Snapshot> = {
@@ -92,6 +92,16 @@ const sampleSnapshot: Partial<Snapshot> = {
     { id: 'COV-3', programme_code: 'FAMILY_PACKAGE', household_id: 'HOUSEHOLD-0007', status: 'ELIGIBLE', assessed_on: '2026-01-01', valid_until: '2027-06-01', source_owner_id: x, program_record_ref: 'COVERAGE-REF-0003', basis: 'FAMILY_BENEFIT_ASSESSMENT' },
   ],
 };
+
+test('birthplace uses the person’s own matching birth notice, independent of residence', () => {
+  assert.equal(sandboxBirthplace(sampleSnapshot, 'PERSON-0068'), null);
+  assert.equal(sandboxBirthplace(sampleSnapshot, 'PERSON-0153'), 'Chey Chumneah, Daun Penh, Phnom Penh, Cambodia');
+  const mothersNotice = {
+    ...sampleSnapshot.birthNotices![0], child_id: 'PERSON-0068', birth_date: '1990-05-08', area_id: 'GEO-AREA-0003',
+  };
+  assert.equal(sandboxBirthplace({ ...sampleSnapshot, birthNotices: [mothersNotice] }, 'PERSON-0068'), 'Tonle Basak, Cambodia');
+  assert.equal(sandboxBirthplace({ ...sampleSnapshot, birthNotices: [mothersNotice, { ...mothersNotice, area_id: 'GEO-AREA-0010' }] }, 'PERSON-0068'), null);
+});
 
 test('family links: married mother resolves self, marriage cert, masked spouse ID, household & child', () => {
   const links = resolveFamilyLinks(sampleSnapshot, 'DOC-0187', '2026-12-12');

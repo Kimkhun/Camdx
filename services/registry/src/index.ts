@@ -78,6 +78,11 @@ const db = await connectDb(NAME, `
   ALTER TABLE registrations ADD COLUMN IF NOT EXISTS father_national_id TEXT;
   ALTER TABLE registrations ADD COLUMN IF NOT EXISTS mother_id_address TEXT;
   ALTER TABLE registrations ADD COLUMN IF NOT EXISTS father_id_address TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS parent_confirmed_at TIMESTAMPTZ;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS parent_confirmed_by TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS parent_confirmation_hash TEXT;
+  UPDATE registrations SET status='registered', status_reason=NULL
+    WHERE status <> 'registered' AND certificate_number IS NOT NULL AND qr_payload IS NOT NULL AND registered_at IS NOT NULL;
   -- Praka 23 has two kinds of acknowledgement; the old single value was the one made before the registrar.
   UPDATE registrations SET paternity_basis='acknowledged_before_registrar_with_mother_consent' WHERE paternity_basis='acknowledgement';
   DROP TABLE IF EXISTS deaths;

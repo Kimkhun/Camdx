@@ -46,6 +46,7 @@ type DemoMother = {
   fatherId?: string;
   fatherDob?: string;
   motherIdAddress?: string;
+  motherBirthplace?: string;
   fatherIdAddress?: string;
   bornOn?: string;
   noMotherId?: boolean;
@@ -81,6 +82,11 @@ const LOCAL_DEMO_MOTHERS: DemoMother[] = [
 
 const DEMO_BABY_NAMES = ['Dara', 'Sreyroth', 'Vireak', 'Malis', 'Sovan', 'Chanthou'];
 const DEMO_BABY_NAMES_KH = ['ដារ៉ា', 'ស្រីរ័ត្ន', 'វិរៈ', 'ម៉ាលីស', 'សុវណ្ណ', 'ចន្ទូ'];
+// Optional fictional values for the pitch profiles when the sandbox has no birthplace on file.
+const DEMO_MOTHER_BIRTHPLACES: Partial<Record<string, string>> = {
+  'DOC-0184': 'Battambang, Cambodia',
+  'DOC-0187': 'Kampong Cham, Cambodia',
+};
 
 function fromSandbox(m: any, i: number): DemoMother {
   const idx = i % DEMO_BABY_NAMES.length;
@@ -101,6 +107,7 @@ function fromSandbox(m: any, i: number): DemoMother {
     fatherId: m.father_national_id ?? undefined,
     fatherDob: m.father_dob ?? undefined,
     motherIdAddress: m.mother_id_address ?? undefined,
+    motherBirthplace: m.mother_place_of_birth ?? undefined,
     fatherIdAddress: m.father_id_address ?? undefined,
     fatherPhone: m.father_name ? `000 000 ${600 + i}` : '',
     married: m.married,
@@ -176,6 +183,7 @@ type ParentLinkHint = {
   unregistered_spouse: ParentLinkSpouse | null;
   mother_address?: string | null;
   mother_address_kh?: string | null;
+  mother_place_of_birth?: string | null;
   father_address?: string | null;
   father_address_kh?: string | null;
 };
@@ -444,7 +452,7 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
   };
 
   const lookupParentLink = useCallback(
-    (motherId: string | null, fatherId?: string | null) => {
+    (motherId: string | null, fatherId?: string | null, motherVerified = false) => {
       const ok = (v: string | null | undefined) => !!v && /^(\d{9,12}|DOC-\d{4,6})$/.test(v);
       if (!ok(motherId) && !ok(fatherId)) {
         if (!ok(motherId)) setParentLink(null);
@@ -459,31 +467,42 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
       })
         .then((res) => {
           setParentLink(res.marriage || res.unregistered_spouse ? res : null);
-          setForm((prev) => ({
-            ...prev,
-            mother_id_address: prev.mother_id_address || res.mother_address || '',
-            father_id_address: prev.father_id_address || res.father_address || '',
-          }));
+          setForm((prev) => {
+            const sameMother = prev.mother_national_id === motherId;
+            const sandboxBirthplace = motherVerified && sameMother ? res.mother_place_of_birth : null;
+            const canAutofillBirthplace = !prev.mother_place_of_birth
+              || (demo.demo && prev.mother_place_of_birth === DEMO_MOTHER_BIRTHPLACES[prev.mother_national_id]);
+            return {
+              ...prev,
+              mother_id_address: prev.mother_id_address || (sameMother ? res.mother_address : null) || '',
+              father_id_address: prev.father_id_address || (sameMother && prev.father_national_id === (fatherId ?? '') ? res.father_address : null) || '',
+              mother_place_of_birth: canAutofillBirthplace && sandboxBirthplace ? sandboxBirthplace : prev.mother_place_of_birth,
+            };
+          });
         })
         .catch(() => {});
     },
-    [session.csrf],
+    [session.csrf, demo.demo],
   );
 
   const [verifying, setVerifying] = useState(false);
   const [verifyNote, setVerifyNote] = useState('');
+  const verification = useRef(0);
   const verifyId = useCallback(
     async (claim: { national_id: string; first_name: string; last_name: string; dob: string }, fatherId?: string) => {
+      const request = ++verification.current;
       setVerifying(true);
       setVerifyNote('');
       setIdentity(undefined);
       try {
-        setIdentity(await api('/api/hospital/verify-mother', { csrf: session.csrf, body: claim }));
-        lookupParentLink(claim.national_id, fatherId ?? null);
+        const result = await api<IdentityCheck>('/api/hospital/verify-mother', { csrf: session.csrf, body: claim });
+        if (request !== verification.current) return;
+        setIdentity(result);
+        lookupParentLink(claim.national_id, fatherId ?? null, result.matched);
       } catch (e) {
-        setVerifyNote(e instanceof Error ? serviceError(lang, e.message, e instanceof ApiError ? e.status : undefined) : '');
+        if (request === verification.current) setVerifyNote(e instanceof Error ? serviceError(lang, e.message, e instanceof ApiError ? e.status : undefined) : '');
       } finally {
-        setVerifying(false);
+        if (request === verification.current) setVerifying(false);
       }
     },
     [session.csrf, lang, lookupParentLink],
@@ -535,6 +554,8 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
   };
 
   const editedMother = () => {
+    verification.current++;
+    setVerifying(false);
     setIdentity(undefined);
     setVerifyNote('');
   };
@@ -565,6 +586,7 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
         mother_first_name_kh: motherKh.first,
         mother_dob: m.dob,
         mother_id_address: m.motherIdAddress ?? fallbackVillageAddr,
+        mother_place_of_birth: m.motherBirthplace ?? DEMO_MOTHER_BIRTHPLACES[m.id] ?? '',
         mother_phone: m.phone,
         father_last_name: father.last,
         father_first_name: father.first,
@@ -599,6 +621,8 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
     fill(mothers[0]);
   }, [demo.demo, villages, mothersReady, mothers, fill]);
   const currentMother = mothers.find((m) => m.key === current);
+  const hasDemoBirthplace = currentMother && !currentMother.motherBirthplace
+    && form.mother_place_of_birth === DEMO_MOTHER_BIRTHPLACES[currentMother.id];
 
   const [duplicate, setDuplicate] = useState(false);
 
@@ -857,7 +881,10 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                     placeholder="DOC-0184"
                     value={form.mother_national_id}
                     onChange={(e) => {
-                      set({ mother_national_id: e.target.value.toUpperCase().replace(/[^\dDOC-]/g, '').slice(0, 12) });
+                      set({
+                        mother_national_id: e.target.value.toUpperCase().replace(/[^\dDOC-]/g, '').slice(0, 12),
+                        mother_place_of_birth: '',
+                      });
                       editedMother();
                       setCurrent(undefined);
                     }}
@@ -977,7 +1004,7 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                     <input className="field" inputMode="tel" maxLength={20} value={form.mother_phone} onChange={(e) => set({ mother_phone: e.target.value })} />
                   </label>
                   <label className="label min-w-0">
-                    {t('rec.motherPlace')} <span className="hint">· {t('hospital.recordHint')}</span>
+                    {t('rec.motherPlace')} <span className="hint">· {t(hasDemoBirthplace ? 'hospital.demoBirthplace' : 'hospital.recordHint')}</span>
                     <input className="field" maxLength={100} value={form.mother_place_of_birth} onChange={(e) => set({ mother_place_of_birth: e.target.value })} />
                   </label>
                 </div>

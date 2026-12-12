@@ -12,7 +12,7 @@ import { ACCESS_SCHEMA, exchangeClient, exposeAccessLog, loadMember, provider, r
 import { maskId } from '../../../shared/src/mask.ts';
 import { sandboxFromEnv } from '../../../shared/src/sandbox/cache.ts';
 import { demoMothers, linkDemos } from '../../../shared/src/sandbox/demo.ts';
-import { resolveFamilyLinks } from '../../../shared/src/sandbox/family-links.ts';
+import { resolveFamilyLinks, sandboxBirthplace } from '../../../shared/src/sandbox/family-links.ts';
 import { findBirthNotice } from '../../../shared/src/sandbox/link.ts';
 import { NATIONAL_ID_PATTERN } from '../../../shared/src/sandbox/mapping.ts';
 import { buildSeed, khDate, newBabyRef, newTrackingNumber } from '../../../shared/src/seed.ts';
@@ -263,6 +263,7 @@ app.post('/api/hospital/parent-links', { preHandler: limit(30) }, async (req) =>
       marriage: null,
       unregistered_spouse: null,
       household_id: null,
+      mother_place_of_birth: null,
       mother_address: mAddr.address,
       mother_address_kh: mAddr.address_kh,
       father_address: fAddr.address,
@@ -280,6 +281,7 @@ app.post('/api/hospital/parent-links', { preHandler: limit(30) }, async (req) =>
     marriage: motherLinks?.marriage ?? null,
     unregistered_spouse: motherLinks?.unregistered_spouse ?? null,
     household_id: motherLinks?.household?.household_id ?? fatherLinks?.household?.household_id ?? null,
+    mother_place_of_birth: sandboxBirthplace(sandbox.data(), motherLinks?.self?.person_id),
     mother_address: motherLinks?.self?.address ?? motherLocal.address,
     mother_address_kh: motherLinks?.self?.address_kh ?? motherLocal.address_kh,
     father_address: fatherLinks?.self?.address ?? linkedSpouse?.address ?? fatherLocal.address,

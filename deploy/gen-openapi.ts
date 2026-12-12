@@ -53,6 +53,7 @@ const SERVICES: Record<string, { title: string; auth: string; routes: Route[] }>
       ['get', '/api/registry/parent/profile', 'Signed-in parent National ID profile and MOI/MOH family links'],
       ['post', '/api/registry/parent/logout', 'Sign out'],
       ['get', '/api/registry/parent/children', 'Own children and certificates (both linked parents)'],
+      ['post', '/api/registry/parent/children/{id}/confirm', 'Confirm the current birth details as a linked parent', ['confirmation_token']],
       ['get', '/api/registry/parent/children/{id}/family-package', 'Family Package status'],
       ['get', '/api/registry/parent/children/{id}/access-log', 'Who viewed this record'],
       ['post', '/api/registry/parent/children/{id}/name', 'Add a missing name (Latin and optional Khmer)', ['name', 'name_kh']],

@@ -394,6 +394,34 @@ paths:
           description: Not signed in
         "403":
           description: Not allowed
+  /api/registry/parent/children/{id}/confirm:
+    post:
+      summary: Confirm the current birth details as a linked parent
+      tags:
+        - people
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                confirmation_token: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
   /api/registry/parent/children/{id}/family-package:
     get:
       summary: Family Package status

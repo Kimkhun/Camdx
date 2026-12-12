@@ -28,6 +28,7 @@ import {
 import type { ChecklistRow, StaffSession, Tone } from '../lib/ui.tsx';
 import { LEGAL } from '../lib/legal.ts';
 import { SandboxChecks } from './SandboxChecks.tsx';
+import { FamilyBookDetails } from '../lib/ui/birth-review.tsx';
 
 type DetailTab = 'overview' | 'notice';
 
@@ -213,16 +214,20 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
   const rows: ChecklistRow[] = r.checklist ?? [];
   const type: 'on_time' | 'grace' | 'delayed' = r.registration_type ?? 'on_time';
   const options: string[] = r.paternity_options ?? ['not_recorded'];
-  const basis = paternity && options.includes(paternity) ? paternity : (r.paternity_default ?? 'not_recorded');
+  const hasFather = !!(r.father_name || r.father_name_kh);
+  const suggestedBasis = r.paternity_default ?? 'not_recorded';
+  const basis = paternity && options.includes(paternity) ? paternity
+    : hasFather && suggestedBasis === 'not_recorded' ? '' : suggestedBasis;
   const skip = basis === 'not_recorded' || basis === 'acknowledged_before_registrar_with_mother_consent' ? ['paternity', 'father_identity'] : ['paternity'];
-  const fatherKept = basis !== 'not_recorded' && !!r.father_name;
+  const fatherKept = !!basis && basis !== 'not_recorded' && hasFather;
   const motherNationality = record.mother_nationality || r.mother_nationality_default || 'undetermined';
   const fatherNationality = fatherKept ? record.father_nationality : '';
   const childNationality = motherNationality === 'khmer' || fatherNationality === 'khmer' ? 'khmer' : 'undetermined';
   const open = rows.some((row) => !skip.includes(row.category) && (row.status === 'review' || row.status === 'missing'));
   const lateOk = type === 'on_time' || lateReason.trim().length >= 3;
   const witnessOk = type !== 'delayed' || (witness.trim().length >= 2 && witnessChecked);
-  const blocked = !r.baby_name || (open && !documents) || !lateOk || !witnessOk;
+  const blocked = !r.parent_confirmation || !r.baby_name || !basis || (open && !documents) || !lateOk || !witnessOk;
+  const fatherOnCertificate = r.paternity_basis !== 'not_recorded';
 
   const approveAction = () =>
     post('approve', 'approve', {
@@ -369,10 +374,18 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
       </div>
 
       {error && <Alert tone="red">{error}</Alert>}
+      {r.status !== 'registered' && !basis && <Alert tone="amber">{t('reg.choosePaternity')}</Alert>}
+      {r.parent_confirmation ? (
+        <Alert tone="green">{t('review.confirmed', {
+          parent: t(r.parent_confirmation.by === 'father' ? 'parent.father' : 'parent.mother'),
+          at: formatDateTime(r.parent_confirmation.at),
+        })}</Alert>
+      ) : r.status !== 'registered' && <Alert tone="amber">{t('review.awaiting')}</Alert>}
 
       {/* Tab 1: Overview & Decision */}
       {detailTab === 'overview' && (
         <div className="space-y-4">
+          <FamilyBookDetails book={r.family_book} />
           {r.status === 'registered' ? (
             <>
               <BirthCertificateCard
@@ -395,13 +408,13 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
                 motherNationalIdMasked={r.mother_national_id_masked}
                 motherIdAddress={r.mother_id_address}
                 motherPlaceOfBirth={r.mother_place_of_birth}
-                fatherName={r.father_name}
-                fatherNameKh={r.father_name_kh}
-                fatherDob={r.father_dob}
-                fatherNationality={r.father_nationality}
-                fatherNationalIdMasked={r.father_national_id_masked}
-                fatherIdAddress={r.father_id_address}
-                fatherPlaceOfBirth={r.father_place_of_birth}
+                fatherName={fatherOnCertificate ? r.father_name : null}
+                fatherNameKh={fatherOnCertificate ? r.father_name_kh : null}
+                fatherDob={fatherOnCertificate ? r.father_dob : null}
+                fatherNationality={fatherOnCertificate ? r.father_nationality : null}
+                fatherNationalIdMasked={fatherOnCertificate ? r.father_national_id_masked : null}
+                fatherIdAddress={fatherOnCertificate ? r.father_id_address : null}
+                fatherPlaceOfBirth={fatherOnCertificate ? r.father_place_of_birth : null}
                 provinceName={r.province_name}
                 districtName={r.district_name}
                 communeName={r.commune_name}

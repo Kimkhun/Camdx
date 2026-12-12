@@ -112,6 +112,13 @@ test('demo mothers: only women with a national ID, with marriage, IDPoor and res
   assert.equal(tep.father_national_id, 'DOC-0185');
   assert.equal(tep.idpoor, 'eligible');
   assert.equal(tep.sandbox_area, 'Tonle Basak');
+  assert.equal(tep.mother_place_of_birth, null);
+  const withBirthNotice: Partial<Snapshot> = {
+    ...d,
+    birthNotices: [{ id: 'BIRTH-NOTICE-0064', child_id: tep.person_id, parent_id: 'PARENT', facility_id: 'FACILITY',
+      birth_date: tep.dob, notice_date: tep.dob, area_id: 'GEO-AREA-0003', status: 'ACKNOWLEDGED', source_owner_id: 'x' }],
+  };
+  assert.equal(demoMothers(withBirthNotice, '2026-12-12')[0].mother_place_of_birth, 'Tonle Basak, Cambodia');
   assert.equal(list[1].document_status, 'LOST');
   assert.equal(list[1].idpoor, 'none');
 

@@ -2,7 +2,7 @@
 // Demo mode only: these values pre-fill the nurse's form or power the CamDigiKey demo bypass.
 import type { Snapshot } from './cache.ts';
 import { householdCoverage } from './eligibility.ts';
-import { fullAreaAddress } from './family-links.ts';
+import { fullAreaAddress, sandboxBirthplace } from './family-links.ts';
 import { eligibilityOf } from './mapping.ts';
 import type { OurEligibility } from './mapping.ts';
 
@@ -44,6 +44,7 @@ export type DemoMother = {
   father_national_id: string | null;
   father_dob: string | null;
   mother_id_address: string | null;
+  mother_place_of_birth: string | null;
   father_id_address: string | null;
   idpoor: OurEligibility | 'none';
   sandbox_area: string | null; // name of the sandbox area of her ACTIVE residence (fictional code, labelled in the UI)
@@ -118,6 +119,7 @@ export function demoMothers(d: Partial<Snapshot>, today: string, ids: readonly s
       father_national_id: fatherNid?.document_ref ?? null,
       father_dob: father?.dob ?? null,
       mother_id_address: motherAddr,
+      mother_place_of_birth: sandboxBirthplace(d, p.id),
       father_id_address: fatherAddr,
       idpoor: coverage ? eligibilityOf(coverage, today) : 'none',
       sandbox_area: area ? (area.name_en ?? area.name_kh) : null,

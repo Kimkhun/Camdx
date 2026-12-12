@@ -29,19 +29,17 @@
 
 5. Switch the projector to the Exchange window: the dots show the messages that just flowed.
 
-### 1:15 — The registrar only checks and approves (window 2)
-1. **TEP Dara** is at the top of the inbox. Click it.
-2. Point at the green checklist and the prefilled fields.
-3. Click **Approve and issue certificate** → certificate with QR. Point at the two lines under it: **NSAF told** and **added to the mother's IDPoor household** (asked live).
+### 1:15 — The parent confirms and the registrar approves (windows 2 and 3)
+1. Open **TEP Dara** in the commune inbox. Show the prefilled record, the CamDX sandbox family book when available, and the pending confirmation.
+2. In the Parent Portal, sign in as **TEP Socheata (`DOC-0184`)**. Open the new **TEP Dara** record, review the details, and click **Confirm birth details**.
+3. Return to the commune inbox and show the confirmation. Click **Approve and issue certificate** and show the certificate QR, the NSAF status and the IDPoor household status.
 > "Nothing was retyped. Only now that the birth is registered do IDPoor and NSAF hear about it, step by step. And this registrar only ever sees their own commune."
 
 ### 1:45 — The parent's phone (window 3)
-1. Click **Sign in with CamDigiKey** to open the mock CamDigiKey QR screen, then pick **LY Socheata (`DOC-0187`)** or **CHAN Vichet (`DOC-0186`)** (Demo Quick Sign-In) or use OTP.
-> "This mimics CamDigiKey QR sign-in with a one-tap demo bypass for hackathon testing, and links married parents so both mother and father share access."
-2. Show the digital **National ID Card**, bilingual **Birth Certificate** (`TEP Dara / ទេព ដារ៉ា`) and **Marriage Certificate** (`LY Socheata` ↔ `CHAN Vichet`) graphics, plus **Eligible – delivery payment ready**.
-3. Scroll to **Who viewed this record**.
+1. In TEP Socheata’s session, show the bilingual **Birth Certificate** for **TEP Dara** and the Family Package status.
+2. Open **Who viewed this record** and point out the parent confirmation.
 > "The family can see every office that touched their baby's record, why, and when."
-4. (Optional, 10 s) click **ខ្មែរ**.
+3. (Optional, 10 s) click **ខ្មែរ**.
 
 ### 2:30 — Anyone can verify, nobody learns more (optional, skip if short on time)
 1. On the parent screen click **Copy code**. Open `/verify`, click **Paste code** → "Genuine certificate": name, date of birth, commune. Nothing else.

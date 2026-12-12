@@ -345,8 +345,8 @@ export function BirthCertificateCard(props: BirthCertificateCardProps) {
     ? (props.placeOfBirth.toLowerCase().includes('cambodia') ? props.placeOfBirth : `${props.placeOfBirth}, Cambodia`)
     : [commune, district, province, 'Cambodia'].filter((x) => x && x !== '—').join(', ') || '—';
   const stripCountry = (addr: string) => addr.replace(/,\s*Cambodia\s*$/i, '').trim();
-  const motherPlace = props.motherPlaceOfBirth || props.motherIdAddress || placeLine;
-  const fatherPlace = fatherEn ? (props.fatherPlaceOfBirth || props.fatherIdAddress || '—') : '—';
+  const motherPlace = props.motherPlaceOfBirth || '—';
+  const fatherPlace = fatherEn || fatherKh ? props.fatherPlaceOfBirth || '—' : '—';
   const addressDuringBirth = stripCountry(props.motherIdAddress || props.fatherIdAddress || placeLine);
 
   const cell = 'border border-black bg-white px-2.5 py-2 align-middle text-[11px] leading-snug text-black sm:px-3.5 sm:py-2.5 sm:text-[13px]';

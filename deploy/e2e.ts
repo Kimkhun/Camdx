@@ -59,6 +59,13 @@ const parentLogin = async (nationalId: string) => {
   return c;
 };
 
+const confirmBirth = async (parent: Client, id: string) => {
+  const { data } = await parent.get('/api/registry/parent/children');
+  const child = data.items?.find((item: any) => item.id === id);
+  const confirmation = await parent.post(`/api/registry/parent/children/${id}/confirm`, { confirmation_token: child?.confirmation_token });
+  check('linked parent can review and confirm the birth details', confirmation.status === 200, confirmation.data);
+};
+
 const camdigikeyLogin = async (nationalId: string) => {
   const c = new Client();
   const start = await c.post('/api/registry/parent/camdigikey/start');
@@ -155,6 +162,11 @@ const beforeCase = (await nsaf.get('/api/nsaf/cases')).data.items.find((c: any) 
 check('step by step: NSAF has not heard of the baby before the commune registers the birth', beforeCase === undefined, beforeCase);
 check('NSAF cannot pay before registration', (await nsaf.post(`/api/nsaf/cases/${id}/pay`)).status === 404);
 
+const unconfirmed = await registrar.post(`/api/registry/records/${id}/approve`, {});
+check('registrar approval requires a parent confirmation', unconfirmed.status === 409 && unconfirmed.text.includes('a parent must confirm'), unconfirmed.data);
+const parent = await parentLogin('DOC-0184');
+await confirmBirth(parent, id);
+check('registrar sees the parent confirmation', (await registrar.get(`/api/registry/records/${id}`)).data.parent_confirmation?.by === 'mother');
 const approve = await registrar.post(`/api/registry/records/${id}/approve`, {});
 check('certificate issued and NSAF told', approve.data.certificate_number && approve.data.nsaf_notified, approve.data);
 {
@@ -185,7 +197,6 @@ check('no names, address, full ID or poverty category', !/TEP Dara|TEP Socheata|
 check('payment confirmed with the registry, then paid', (await nsaf.post(`/api/nsaf/cases/${id}/pay`)).status === 200);
 
 section('Parent');
-const parent = await parentLogin('DOC-0184');
 const children = await parent.get('/api/registry/parent/children');
 const child = children.data.items.find((c: any) => c.id === id);
 check('parent sees the certificate', child?.certificate?.number === approve.data.certificate_number, child);
@@ -240,7 +251,8 @@ await mother.post(`/api/registry/parent/children/${unnamed.id}/name`, { name: 'U
 check('parent adds the name, record becomes New', (await registrar.get(`/api/registry/records/${unnamed.id}`)).data.status === 'new');
 const manual = records.find((r: any) => !r.mother_id_verified);
 check('failed ID check still reaches the registrar, flagged', !!manual);
-check('approval needs the registrar to confirm the documents', (await registrar.post(`/api/registry/records/${manual.id}/approve`)).status === 409);
+const manualApproval = await registrar.post(`/api/registry/records/${manual.id}/approve`, { manual_id_check_confirmed: true });
+check('a manual ID check cannot substitute for parent confirmation', manualApproval.status === 409 && manualApproval.text.includes('a parent must confirm'));
 const twins = records.filter((r: any) => r.baby_name?.startsWith('Ngin Sokh'));
 check('twins are two separate records', twins.length === 2);
 check('twins carry birth type "twin"', (await registrar.get(`/api/registry/records/${twins[0].id}`)).data.birth_type === 'twin');
@@ -248,13 +260,15 @@ check('twins carry birth type "twin"', (await registrar.get(`/api/registry/recor
 section('Document checklist and registration rules');
 const byName = (name: string) => records.find((r: any) => r.baby_name === name);
 const detailOf = async (r: any) => (await registrar.get(`/api/registry/records/${r.id}`)).data;
+const confirmAsMother = async (r: any) => confirmBirth(await parentLogin(r.mother_national_id), r.id);
 const rowOf = (d: any, category: string) => d.checklist?.find((x: any) => x.category === category);
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
-// Married family, everything checked through the exchange: no documents, no confirmation.
+// Married family, everything checked through the exchange: no extra document review after parent confirmation.
 const married = await detailOf(byName('Khun Sovath'));
 check('married family: every row verified or not required', married.checklist.every((x: any) => x.status === 'verified' || x.status === 'not_required'), married.checklist);
 check('registered ex officio from the hospital notice', married.ex_officio === true);
+await confirmAsMother(married);
 check("father's date of birth after the child's is refused", (await registrar.post(`/api/registry/records/${married.id}/approve`, { father_dob: '2099-01-01' })).status === 400);
 const marriedOk = await registrar.post(`/api/registry/records/${married.id}/approve`, {
   father_nationality: 'khmer', father_dob: '1990-05-01', mother_place_of_birth: 'Takeo', father_place_of_birth: 'Kampot',
@@ -266,13 +280,15 @@ check('live birth record keeps the Praka 6 fields', marriedOk.status === 200 && 
 // Unmarried, father not recorded: must not block registration (Law Art. 25(4)).
 const noFather = await detailOf(byName('Chhim Panha'));
 check('father not recorded: paternity row is "not required"', rowOf(noFather, 'paternity')?.status === 'not_required', noFather.checklist);
+await confirmAsMother(noFather);
 const noFatherOk = await registrar.post(`/api/registry/records/${noFather.id}/approve`, {});
-check('...and it registers without any confirmation', noFatherOk.status === 200 && noFatherOk.data.paternity_basis === 'not_recorded', noFatherOk.data);
+check('...and it registers without paternity evidence after parent confirmation', noFatherOk.status === 200 && noFatherOk.data.paternity_basis === 'not_recorded', noFatherOk.data);
 
 // Unmarried, both parents acknowledged the father at the hospital: needs the registrar's review.
 const ack = await detailOf(byName('Chhoeun Sovanmony'));
 check('acknowledged at the hospital: paternity needs review', rowOf(ack, 'paternity')?.status === 'review', ack.checklist);
 check('acknowledgement before the registrar is offered and suggested', ack.paternity_options.includes('acknowledged_before_registrar_with_mother_consent') && ack.paternity_default === 'acknowledged_before_registrar_with_mother_consent', ack.paternity_options);
+await confirmAsMother(ack);
 const ackOk = await registrar.post(`/api/registry/records/${ack.id}/approve`, {});
 check('...the registrar records it with the mother’s consent and registers', ackOk.status === 200 && ackOk.data.paternity_basis === 'acknowledged_before_registrar_with_mother_consent', ackOk.data);
 check('the old single "acknowledgement" value is gone', (await registrar.post(`/api/registry/records/${byName('Sorn Reaksa').id}/approve`, { paternity_basis: 'acknowledgement' })).status === 400);
@@ -281,9 +297,9 @@ check('the old single "acknowledgement" value is gone', (await registrar.post(`/
 const traditional = await detailOf(byName('Sorn Reaksa'));
 check('traditional wedding: paternity missing, record still "new"', rowOf(traditional, 'paternity')?.status === 'missing' && traditional.status === 'new', traditional);
 check('a missing paternity row lists the accepted options (any one)', rowOf(traditional, 'paternity')?.accepted.length === 4);
+await confirmAsMother(traditional);
 const tradOk = await registrar.post(`/api/registry/records/${traditional.id}/approve`, { paternity_basis: 'not_recorded' });
 check('...registrar records "not recorded" and registers', tradOk.status === 200, tradOk.data);
-check('a paternity basis without the document is refused', (await registrar.post(`/api/registry/records/${byName('Pov Sreyneath').id}/approve`, { paternity_basis: 'court_decision', documents_confirmed: true })).status === 409);
 
 // Home birth: place of birth is the village, not the facility.
 const home = await detailOf(byName('Moeun Chanrith'));
@@ -292,6 +308,7 @@ check('home birth: place of birth type and village are on the record', home.plac
 // 45 days old: grace period, needs a reason.
 const grace = await detailOf(byName('Ouk Bormey'));
 check('45-day-old baby is in the grace period', grace.registration_type === 'grace' && grace.days_since_birth >= 44 && grace.days_since_birth <= 45, [grace.registration_type, grace.days_since_birth]);
+await confirmAsMother(grace);
 check('grace period without a reason is refused', (await registrar.post(`/api/registry/records/${grace.id}/approve`, {})).status === 409);
 const graceOk = await registrar.post(`/api/registry/records/${grace.id}/approve`, { late_reason: 'Family lives far from the commune office' });
 check('...with a reason it registers as "grace"', graceOk.status === 200 && graceOk.data.registration_type === 'grace', graceOk.data);
@@ -313,7 +330,9 @@ check('registrar can open the photo', photo.status === 200 && photo.headers.get(
 check('commune B cannot open it', (await registrarB.get(`/api/registry/records/${paper.id}/uploads/${reviewed.uploads[0].id}`)).status === 403);
 check('registrar accepts it', (await registrar.post(`/api/registry/records/${paper.id}/uploads/${reviewed.uploads[0].id}/review`, { decision: 'accept' })).status === 200);
 check('row becomes verified', rowOf(await detailOf(paper), 'residence')?.status === 'verified');
-check('...and it registers with nothing to confirm', (await registrar.post(`/api/registry/records/${paper.id}/approve`, {})).status === 200);
+await confirmBirth(paperParent, paper.id);
+check('a paternity basis without the document is refused', (await registrar.post(`/api/registry/records/${paper.id}/approve`, { paternity_basis: 'court_decision', documents_confirmed: true })).status === 409);
+check('...and it registers after the parent confirms the birth details', (await registrar.post(`/api/registry/records/${paper.id}/approve`, {})).status === 200);
 
 section('CamDX sandbox: linking and the MOI checklist');
 const localChecks = await registrar.get(`/api/registry/records/${id}/sandbox-checks`);

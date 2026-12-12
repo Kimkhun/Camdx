@@ -27,6 +27,7 @@ import {
   useScrollToTopOnChange,
 } from '../lib/ui.tsx';
 import type { ChecklistRow, IconName } from '../lib/ui.tsx';
+import { BirthReviewDetails } from '../lib/ui/birth-review.tsx';
 
 type ParentTab = 'certificates' | 'access';
 
@@ -549,13 +550,19 @@ function Documents({ child, csrf, onChange }: { child: any; csrf: string; onChan
 }
 
 function ChildCertificateView({ child, csrf, onChange }: { child: any; csrf: string; onChange: () => void }) {
-  const { t, label, formatDate } = useI18n();
+  const { t, label, formatDate, formatDateTime } = useI18n();
   const [lastName, setLastName] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastNameKh, setLastNameKh] = useState('');
   const [firstNameKh, setFirstNameKh] = useState('');
   const { busy, error, run } = useAction();
   const cert = child.certificate;
+  const confirmation = child.parent_confirmation && (
+    <Alert tone="green">{t('review.confirmed', {
+      parent: t(child.parent_confirmation.by === 'father' ? 'parent.father' : 'parent.mother'),
+      at: formatDateTime(child.parent_confirmation.at),
+    })}</Alert>
+  );
 
   return (
     <div className="space-y-4">
@@ -606,6 +613,7 @@ function ChildCertificateView({ child, csrf, onChange }: { child: any; csrf: str
               </>
             }
           />
+          {confirmation}
         </>
       ) : (
         <>
@@ -656,12 +664,12 @@ function ChildCertificateView({ child, csrf, onChange }: { child: any; csrf: str
                 </form>
               ) : child.status === 'needs_documents' ? (
                 <Alert tone="amber">{t('parent.needsDocs')}</Alert>
-              ) : (
+              ) : child.parent_confirmation ? (
                 <Pill tone="blue">
                   <Icon name="clock" className="h-3.5 w-3.5" />
                   {t('parent.waiting')}
                 </Pill>
-              )}
+              ) : null}
             </div>
             {child.tracking_number && (
               <p className="mt-3 text-xs text-[#525B6B]">
@@ -669,6 +677,28 @@ function ChildCertificateView({ child, csrf, onChange }: { child: any; csrf: str
               </p>
             )}
           </Section>
+          {child.review && (
+            <Section title={t('review.title')} icon="file">
+              <div className="space-y-4">
+                <BirthReviewDetails review={child.review} />
+                {confirmation || (child.confirmation_token && (
+                  <>
+                    <p className="text-sm text-[#525B6B]">{t('review.instructions')}</p>
+                    {error && <Alert tone="red">{error}</Alert>}
+                    <Button icon="check" busy={busy === 'confirm'} onClick={() => void run('confirm', async () => {
+                      await api(`/api/registry/parent/children/${child.id}/confirm`, {
+                        csrf,
+                        body: { confirmation_token: child.confirmation_token },
+                      });
+                      onChange();
+                    })}>
+                      {t('review.confirm')}
+                    </Button>
+                  </>
+                ))}
+              </div>
+            </Section>
+          )}
           {child.checklist && <Documents child={child} csrf={csrf} onChange={onChange} />}
         </>
       )}
@@ -819,7 +849,7 @@ function ParentWorkspace({ session }: { session: ParentSession }) {
   const { t } = useI18n();
   const [tab, setTab] = useState<ParentTab>('certificates');
   const [selected, setSelected] = useState('');
-  const children = usePoll<any>(() => api('/api/registry/parent/children'), 3000);
+  const children = usePoll<any>(() => api('/api/registry/parent/children', { cache: 'no-store' }), 3000);
 
   const items: any[] = children.data?.items ?? [];
   const activeChildId = selected === '__all__' ? '__all__' : (items.find((c) => c.id === selected)?.id ?? items[0]?.id ?? '');
