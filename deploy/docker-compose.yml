@@ -24,6 +24,12 @@ x-env: &env
   DB_HOST: ${DB_HOST:-postgres}
   DB_PORT: ${DB_PORT:-5432}
 
+# The sandbox token goes only to the agency services that read the sandbox, never to the web container.
+x-sandbox: &sandbox
+  DATA_SOURCE: ${DATA_SOURCE:-local}
+  SANDBOX_BASE_URL: ${SANDBOX_BASE_URL:-https://sbh-api.tsc.gov.kh}
+  SANDBOX_TOKEN: ${SANDBOX_TOKEN:-}
+
 x-files: &files
   - ./deploy/policies.yaml:/config/policies.yaml:ro
   - ./data:/data:ro
@@ -98,7 +104,7 @@ services:
     <<: *app
     command: [node, services/hospital/src/index.ts]
     depends_on: *depends
-    environment: { <<: *env, PORT: 4001, DB_NAME: hospital_db, DB_USER: hospital_user, DB_PASSWORD: "${HOSPITAL_DB_PASSWORD}" }
+    environment: { <<: [*env, *sandbox], PORT: 4001, DB_NAME: hospital_db, DB_USER: hospital_user, DB_PASSWORD: "${HOSPITAL_DB_PASSWORD}" }
     volumes:
       - ./deploy/policies.yaml:/config/policies.yaml:ro
       - ./data:/data:ro
@@ -110,7 +116,7 @@ services:
     <<: *app
     command: [node, services/registry/src/index.ts]
     depends_on: *depends
-    environment: { <<: *env, PORT: 4002, DB_NAME: registry_db, DB_USER: registry_user, DB_PASSWORD: "${REGISTRY_DB_PASSWORD}", CERTIFICATE_KEY_FILE: /keys/self/certificate.pem, STATS_MIN_CELL: "${STATS_MIN_CELL:-3}" }
+    environment: { <<: [*env, *sandbox], PORT: 4002, DB_NAME: registry_db, DB_USER: registry_user, DB_PASSWORD: "${REGISTRY_DB_PASSWORD}", CERTIFICATE_KEY_FILE: /keys/self/certificate.pem, STATS_MIN_CELL: "${STATS_MIN_CELL:-3}" }
     volumes:
       - ./deploy/policies.yaml:/config/policies.yaml:ro
       - ./data:/data:ro
@@ -122,7 +128,7 @@ services:
     <<: *app
     command: [node, services/national-id/src/index.ts]
     depends_on: *depends
-    environment: { <<: *env, PORT: 4003, DB_NAME: national_id_db, DB_USER: national_id_user, DB_PASSWORD: "${NATIONAL_ID_DB_PASSWORD}" }
+    environment: { <<: [*env, *sandbox], PORT: 4003, DB_NAME: national_id_db, DB_USER: national_id_user, DB_PASSWORD: "${NATIONAL_ID_DB_PASSWORD}" }
     volumes:
       - ./deploy/policies.yaml:/config/policies.yaml:ro
       - ./data:/data:ro
@@ -134,7 +140,7 @@ services:
     <<: *app
     command: [node, services/idpoor/src/index.ts]
     depends_on: *depends
-    environment: { <<: *env, PORT: 4004, DB_NAME: idpoor_db, DB_USER: idpoor_user, DB_PASSWORD: "${IDPOOR_DB_PASSWORD}" }
+    environment: { <<: [*env, *sandbox], PORT: 4004, DB_NAME: idpoor_db, DB_USER: idpoor_user, DB_PASSWORD: "${IDPOOR_DB_PASSWORD}" }
     volumes:
       - ./deploy/policies.yaml:/config/policies.yaml:ro
       - ./data:/data:ro
@@ -146,7 +152,7 @@ services:
     <<: *app
     command: [node, services/nsaf/src/index.ts]
     depends_on: *depends
-    environment: { <<: *env, PORT: 4005, DB_NAME: nsaf_db, DB_USER: nsaf_user, DB_PASSWORD: "${NSAF_DB_PASSWORD}" }
+    environment: { <<: [*env, *sandbox], PORT: 4005, DB_NAME: nsaf_db, DB_USER: nsaf_user, DB_PASSWORD: "${NSAF_DB_PASSWORD}" }
     volumes:
       - ./deploy/policies.yaml:/config/policies.yaml:ro
       - ./data:/data:ro
