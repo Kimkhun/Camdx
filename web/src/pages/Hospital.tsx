@@ -11,6 +11,7 @@ import {
   Button,
   Card,
   Checkbox,
+  DataSourceBadge,
   DatePicker,
   DateTimePicker,
   Empty,
@@ -18,6 +19,7 @@ import {
   LegalBasis,
   Pill,
   Prefilled,
+  SandboxTag,
   Select,
   Table,
   cx,
@@ -25,7 +27,7 @@ import {
   useDemo,
   usePoll,
 } from '../lib/ui.tsx';
-import type { StaffSession } from '../lib/ui.tsx';
+import type { DataSourceInfo, StaffSession } from '../lib/ui.tsx';
 import { LEGAL } from '../lib/legal.ts';
 
 type HospitalTab = 'birth' | 'sent' | 'death';
@@ -42,14 +44,31 @@ const PURPOSE_KEYS: Record<string, TranslationKey> = {
   immunization: 'hospital.purposeImmunization',
 };
 
-// Synthetic demo families (shared/src/seed.ts). Phone numbers start with 000: obviously fake.
-const DEMO_MOTHERS = [
-  { label: 'Chan Sreymom', sex: 'M', id: '000100004521', phone: '000 000 100', father: 'Sok Vibol', fatherPhone: '000 000 500', married: 'yes', baby: 'Sok Dara', weight: '3250', commune: 0, village: 0 },
-  { label: 'Keo Bopha', sex: 'F', id: '000100001002', phone: '000 000 101', father: 'Ly Sambath', fatherPhone: '000 000 501', married: 'yes', baby: 'Ly Sreyroth', weight: '2980', commune: 0, village: 1 },
-  { label: 'Lim Sreyneang', sex: 'M', id: '000100001003', phone: '000 000 102', father: 'Chhun Piseth', fatherPhone: '000 000 502', married: 'yes', baby: 'Chhun Vireak', weight: '3420', commune: 1, village: 0 },
-  { label: 'Ouk Chantrea', sex: 'M', id: '000100001004', phone: '000 000 103', father: '', fatherPhone: '', married: 'no', baby: 'Ouk Sovan', weight: '3100', commune: 0, village: 2 },
+type DemoMother = {
+  label: string; label_km?: string; sex: string; id: string; first: string; last: string; dob: string; phone: string;
+  father: string; fatherPhone: string; married: string; baby: string; weight: string; commune: number; village: number;
+  sandbox?: { person_id: string; document_status: string; idpoor: string; married: string; area: string | null };
+};
+// Our own synthetic demo families (shared/src/seed.ts), used when the CamDX sandbox is off or offline.
+// Phone numbers start with 000: obviously fake.
+const LOCAL_DEMO_MOTHERS: DemoMother[] = [
+  { label: 'Chan Sreymom', sex: 'M', id: '000100004521', last: 'Chan', first: 'Sreymom', dob: '1998-03-14', phone: '000 000 100', father: 'Sok Vibol', fatherPhone: '000 000 500', married: 'yes', baby: 'Sok Dara', weight: '3250', commune: 0, village: 0 },
+  { label: 'Keo Bopha', sex: 'F', id: '000100001002', last: 'Keo', first: 'Bopha', dob: '1995-07-02', phone: '000 000 101', father: 'Ly Sambath', fatherPhone: '000 000 501', married: 'yes', baby: 'Ly Sreyroth', weight: '2980', commune: 0, village: 1 },
+  { label: 'Lim Sreyneang', sex: 'M', id: '000100001003', last: 'Lim', first: 'Sreyneang', dob: '2000-11-23', phone: '000 000 102', father: 'Chhun Piseth', fatherPhone: '000 000 502', married: 'yes', baby: 'Chhun Vireak', weight: '3420', commune: 1, village: 0 },
+  { label: 'Ouk Chantrea', sex: 'M', id: '000100001004', last: 'Ouk', first: 'Chantrea', dob: '1999-01-09', phone: '000 000 103', father: '', fatherPhone: '', married: 'no', baby: 'Ouk Sovan', weight: '3100', commune: 0, village: 2 },
 ];
-type DemoMother = (typeof DEMO_MOTHERS)[number];
+
+/** A sandbox person from /api/hospital/demo-mothers, turned into a form pre-fill. */
+function fromSandbox(m: any, i: number): DemoMother {
+  return {
+    label: m.full_name, label_km: m.full_name_kh ?? undefined, id: m.national_id, first: m.first_name, last: m.last_name, dob: m.dob,
+    sex: m.baby?.sex ?? (i % 2 ? 'F' : 'M'), phone: `000 000 ${200 + i}`, father: m.father_name ?? '', fatherPhone: m.father_name ? `000 000 ${600 + i}` : '',
+    married: m.married, baby: m.baby?.name ?? '', weight: String(2900 + i * 120), commune: i % 2, village: i,
+    sandbox: { person_id: m.person_id, document_status: m.document_status, idpoor: m.idpoor, married: m.married, area: m.sandbox_area },
+  };
+}
+
+type IdentityCheck = { check_type: 'INFO'; score: number; incorrect_fields: string[]; matched: boolean; document_status: string | null; data_source: 'sandbox' | 'local' };
 type Village = { code: string; label: string; label_km?: string; commune_code: string };
 type Facility = { code: string; name: string; type: string; village_code: string; location: string | null };
 type Delivery = { agency: string; status: string; error: string | null };
@@ -88,7 +107,9 @@ const emptyForm = () => ({
   attendant_type: 'midwife',
   attendant_other: '',
   mother_national_id: '',
-  mother_name: '',
+  mother_last_name: '',
+  mother_first_name: '',
+  mother_dob: '',
   mother_phone: '',
   village_code: '',
   father_name: '',
@@ -154,12 +175,34 @@ function newId() {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
+/** The e-KYC answer: a match, which fields differ, or a card that cannot be used. Never the stored values. */
+function IdentityResult({ check }: { check: IdentityCheck }) {
+  const { t } = useI18n();
+  const fields = check.incorrect_fields.map((f) => t(`hospital.ekyc.${f}` as TranslationKey)).join(', ');
+  const tag = check.data_source === 'sandbox' ? <SandboxTag /> : <span className="ml-1 text-[11px] text-[#596579]">({t('common.localTag')})</span>;
+  const body = check.document_status === null
+    ? <Alert tone="amber">❌ {t('hospital.ekycNoRecord')}</Alert>
+    : check.matched
+      ? <Alert tone="green">✅ {t('hospital.ekycMatch')} {tag}</Alert>
+      : check.incorrect_fields.length
+        ? <Alert tone="red">❌ {t('hospital.ekycMismatch', { fields })} {tag}</Alert>
+        : <Alert tone="amber">⚠️ {t('hospital.ekycDocProblem', { status: t(`hospital.doc.${check.document_status}` as TranslationKey) })} {tag}</Alert>;
+  return (
+    <div className="mt-2.5 space-y-1">
+      {body}
+      {check.document_status !== null && <p className="text-[11px] text-[#596579]">{t('hospital.ekycScore', { score: check.score.toFixed(2) })}</p>}
+    </div>
+  );
+}
+
 function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => void }) {
   const { t, label, lang } = useI18n();
   const demo = useDemo();
   const [form, setForm] = useState(emptyForm);
   const [submission, setSubmission] = useState(newId);
-  const [identity, setIdentity] = useState<{ valid: boolean; full_name?: string; date_of_birth?: string }>();
+  const [identity, setIdentity] = useState<IdentityCheck>();
+  const [mothers, setMothers] = useState<DemoMother[]>(LOCAL_DEMO_MOTHERS);
+  const [source, setSource] = useState<DataSourceInfo>();
   const [result, setResult] = useState<any>();
   const [villages, setVillages] = useState<Village[]>([]);
   const [demoCommunes, setDemoCommunes] = useState<string[]>([]);
@@ -173,8 +216,22 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
       setVillages(data.villages);
       setDemoCommunes(data.demo_communes);
       setFacility(data.facility);
+      setSource({ data_source: data.data_source, offline: data.offline });
     });
   }, [run]);
+
+  // Demo mothers: real (fictional) people from the CamDX sandbox when it is on; our own seed otherwise.
+  const [mothersReady, setMothersReady] = useState(false);
+  useEffect(() => {
+    if (!demo.demo) return;
+    api('/api/hospital/demo-mothers')
+      .then((data) => {
+        if (data.mothers?.length) setMothers(data.mothers.map(fromSandbox));
+        setSource({ data_source: data.data_source, offline: data.offline });
+      })
+      .catch(() => {})
+      .finally(() => setMothersReady(true));
+  }, [demo.demo]);
 
   const villageOptions = useMemo(
     () => villages.map((v) => ({ value: v.code, label: label(v.label, v.label_km), sublabel: v.code })),
@@ -183,15 +240,16 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
 
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
 
+  // e-KYC: we send what the mother told us and get back only a score and the fields that differ.
   const verifyId = useCallback(
-    (nationalId: string) =>
+    (claim: { national_id: string; first_name: string; last_name: string; dob: string }) =>
       run('verify', async () => {
-        const data = await api('/api/hospital/verify-mother', { csrf: session.csrf, body: { national_id: nationalId } });
+        const data: IdentityCheck = await api('/api/hospital/verify-mother', { csrf: session.csrf, body: claim });
         setIdentity(data);
-        if (data.valid) setForm((f) => (f.mother_national_id === nationalId ? { ...f, mother_name: data.full_name } : f));
       }),
     [run, session.csrf],
   );
+  const canVerify = form.mother_national_id.length >= 8 && !!form.mother_first_name.trim() && !!form.mother_last_name.trim() && !!form.mother_dob;
 
   const fill = useCallback(
     (m: DemoMother) => {
@@ -201,6 +259,9 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
       setForm({
         ...emptyForm(),
         mother_national_id: m.id,
+        mother_last_name: m.last,
+        mother_first_name: m.first,
+        mother_dob: m.dob,
         mother_phone: m.phone,
         father_name: m.father,
         father_phone: m.fatherPhone,
@@ -210,17 +271,18 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
         weight_grams: m.weight,
         village_code: inCommune[m.village % inCommune.length]?.code ?? '',
       });
-      void verifyId(m.id);
+      void verifyId({ national_id: m.id, first_name: m.first, last_name: m.last, dob: m.dob });
     },
     [villages, demoCommunes, verifyId],
   );
 
   const started = useRef(false);
   useEffect(() => {
-    if (!demo.demo || !villages.length || started.current) return;
+    if (!demo.demo || !villages.length || !mothersReady || started.current) return;
     started.current = true;
-    fill(DEMO_MOTHERS[0]);
-  }, [demo.demo, villages, fill]);
+    fill(mothers[0]);
+  }, [demo.demo, villages, mothersReady, mothers, fill]);
+  const currentMother = mothers.find((m) => m.id === current);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -235,6 +297,9 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
           baby_name: form.baby_name.trim() || null,
           father_name: form.father_name.trim() || null,
           mother_phone: form.mother_phone.trim() || null,
+          mother_first_name: form.mother_first_name.trim(),
+          mother_last_name: form.mother_last_name.trim(),
+          mother_dob: form.mother_dob || null,
           father_phone: (form.father_name.trim() && form.father_phone.trim()) || null,
           place_village_code: form.place_of_birth_type === 'facility' ? null : form.place_village_code || null,
           place_of_birth_other: form.place_of_birth_type === 'other' ? form.place_of_birth_other.trim() : null,
@@ -342,11 +407,14 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
         action={
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#596579]">
             <span className="mr-1 font-semibold">{t('hospital.demoMother')}</span>
-            {DEMO_MOTHERS.map((m) => (
+            {mothers[0]?.sandbox && <SandboxTag />}
+            <DataSourceBadge info={source} />
+            {mothers.map((m) => (
               <button
                 key={m.id}
                 type="button"
                 onClick={() => fill(m)}
+                title={m.sandbox ? `${m.sandbox.person_id} · ${t('hospital.demoFromSandbox')}` : undefined}
                 className={cx(
                   'min-h-[32px] cursor-pointer rounded-full border px-3 py-1 font-semibold transition',
                   current === m.id
@@ -354,7 +422,8 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                     : 'border-[#E2E8F0] bg-[#f8fafc] text-[#4A5568] hover:border-primary-500 hover:text-primary-500',
                 )}
               >
-                {m.label}
+                {label(m.label, m.label_km)}
+                {m.sandbox && m.sandbox.document_status !== 'VALID' && <span className="ml-1">⚠️</span>}
               </button>
             ))}
           </div>
@@ -438,16 +507,14 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                   <input
                     id="nid"
                     className="field !mt-0 min-w-0 flex-1 font-mono tracking-wider"
-                    inputMode="numeric"
                     autoComplete="off"
-                    pattern="\d{9,12}"
+                    pattern="(\d{9,12}|DOC-\d{4,6})"
                     title={t('hospital.nationalIdHint')}
                     required
                     value={form.mother_national_id}
                     onChange={(e) => {
                       set({
-                        mother_national_id: e.target.value.replace(/\D/g, '').slice(0, 12),
-                        mother_name: identity?.valid ? '' : form.mother_name,
+                        mother_national_id: e.target.value.toUpperCase().replace(/[^\dDOC-]/g, '').slice(0, 12),
                       });
                       setIdentity(undefined);
                       setCurrent(undefined);
@@ -458,37 +525,28 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                     className="shrink-0"
                     icon="shield"
                     busy={busy === 'verify'}
-                    disabled={form.mother_national_id.length < 9}
-                    onClick={() => void verifyId(form.mother_national_id)}
+                    disabled={!canVerify}
+                    title={canVerify ? undefined : t('hospital.ekycNeedsAll')}
+                    onClick={() => void verifyId({ national_id: form.mother_national_id, first_name: form.mother_first_name, last_name: form.mother_last_name, dob: form.mother_dob })}
                   >
                     {t('hospital.verifyId')}
                   </Button>
                 </div>
-                {identity && (
-                  <div className="mt-2.5">
-                    {identity.valid ? (
-                      <Alert tone="green">
-                        {t('hospital.idVerified', { name: identity.full_name ?? '', dob: identity.date_of_birth ?? '' })}
-                      </Alert>
-                    ) : (
-                      <Alert tone="amber">{t('hospital.idNotVerified')}</Alert>
-                    )}
-                  </div>
-                )}
+                {identity && <IdentityResult check={identity} />}
               </div>
 
               <label className="label min-w-0">
-                {t('hospital.motherName')}
-                <input
-                  className="field"
-                  required
-                  minLength={2}
-                  value={form.mother_name}
-                  readOnly={identity?.valid}
-                  placeholder={busy === 'verify' ? t('hospital.motherNameChecking') : t('hospital.motherNamePlaceholder')}
-                  onChange={(e) => set({ mother_name: e.target.value })}
-                />
+                {t('hospital.motherLastName')}
+                <input className="field" required maxLength={40} value={form.mother_last_name} onChange={(e) => { set({ mother_last_name: e.target.value }); setIdentity(undefined); }} />
               </label>
+              <label className="label min-w-0">
+                {t('hospital.motherFirstName')}
+                <input className="field" required maxLength={40} value={form.mother_first_name} onChange={(e) => { set({ mother_first_name: e.target.value }); setIdentity(undefined); }} />
+              </label>
+              <div className="min-w-0">
+                <span className="label">{t('hospital.motherDob')}</span>
+                <DatePicker value={form.mother_dob} onChange={(v) => { set({ mother_dob: v }); setIdentity(undefined); }} ariaLabel={t('hospital.motherDob')} />
+              </div>
 
               <label className="label min-w-0">
                 {t('hn.motherPhone')}
@@ -507,6 +565,11 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                   searchPlaceholder={t('hospital.searchVillage')}
                   ariaLabel={t('hn.residence')}
                 />
+                {currentMother?.sandbox?.area && (
+                  <p className="mt-1.5 text-xs text-[#596579]">
+                    {t('hospital.sandboxArea', { area: currentMother.sandbox.area })} <SandboxTag />
+                  </p>
+                )}
               </div>
             </div>
           </SectionBlock>

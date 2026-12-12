@@ -77,12 +77,27 @@ const health2 = await new Client().login('/api/immunization', 'officer.health2')
 
 // ───────── core flow ─────────
 section('Nurse records one birth');
-const verified = await nurse.post('/api/hospital/verify-mother', { national_id: '000100004521' });
-check('mother ID verified by national-id', verified.data.valid && verified.data.full_name === 'Chan Sreymom', verified.data);
+const verified = await nurse.post('/api/hospital/verify-mother', { national_id: '000100004521', first_name: 'Sreymom', last_name: 'Chan', dob: '1998-03-14' });
+check('e-KYC: mother matches the national-id record (score 1.0)', verified.data.matched === true && verified.data.score === 1, verified.data);
+check('e-KYC: the stored name and birth date never come back', !('full_name' in verified.data) && !('date_of_birth' in verified.data) && !JSON.stringify(verified.data).includes('Sreymom'), verified.data);
+const wrongDob = await nurse.post('/api/hospital/verify-mother', { national_id: '000100004521', first_name: 'Sreymom', last_name: 'Chan', dob: '1998-03-15' });
+check('e-KYC: a wrong birth date is reported as ["dob"]', wrongDob.data.matched === false && JSON.stringify(wrongDob.data.incorrect_fields) === '["dob"]', wrongDob.data);
+const demoMothers = await nurse.get('/api/hospital/demo-mothers');
+if (demoMothers.data.data_source === 'sandbox') {
+  const tep = demoMothers.data.mothers.find((m: any) => m.person_id === 'PERSON-0064');
+  check('sandbox: demo mothers come from the CamDX sandbox', demoMothers.data.mothers.length >= 4 && !!tep, demoMothers.data);
+  const sb = await nurse.post('/api/hospital/verify-mother', { national_id: tep.national_id, first_name: tep.first_name, last_name: tep.last_name, dob: tep.dob });
+  check('sandbox: e-KYC matches a sandbox MOI record', sb.data.matched === true && sb.data.data_source === 'sandbox', sb.data);
+  const lost = demoMothers.data.mothers.find((m: any) => m.document_status === 'LOST');
+  const lostCheck = await nurse.post('/api/hospital/verify-mother', { national_id: lost.national_id, first_name: lost.first_name, last_name: lost.last_name, dob: lost.dob });
+  check('sandbox: a LOST ID card fails even with matching details', lostCheck.data.matched === false && lostCheck.data.score === 1 && lostCheck.data.document_status === 'LOST', lostCheck.data);
+} else {
+  console.log(`  (sandbox ${demoMothers.data.offline ? 'offline' : 'not enabled'}: skipping sandbox checks)`);
+}
 
 const villages = (await nurse.get('/api/hospital/villages')).data.villages;
 const submission = {
-  submission_id: randomUUID(), mother_national_id: '000100004521', mother_name: 'Chan Sreymom', baby_sex: 'M',
+  submission_id: randomUUID(), mother_national_id: '000100004521', mother_first_name: 'Sreymom', mother_last_name: 'Chan', mother_dob: '1998-03-14', baby_sex: 'M',
   born_at: new Date(Date.now() - 600_000).toISOString(), weight_grams: 3200, baby_name: 'Sok Dara', father_name: 'Sok Vibol',
   village_code: villages[0].code, consent_given: true,
   // Prakas 4772 Praka 4 notice fields

@@ -5,6 +5,7 @@ import { loadGeo } from '../../../shared/src/geo.ts';
 import { createApp, env, start } from '../../../shared/src/http.ts';
 import { ACCESS_SCHEMA, exposeAccessLog, loadMember, provider, recordAccess, resettable } from '../../../shared/src/member.ts';
 import { buildSeed } from '../../../shared/src/seed.ts';
+import { NATIONAL_ID_PATTERN } from '../../../shared/src/sandbox/mapping.ts';
 
 const NAME = 'idpoor';
 const db = await connectDb(NAME, `
@@ -29,7 +30,7 @@ if ((await db.query('SELECT 1 FROM households LIMIT 1')).rowCount === 0) await s
 const app = createApp(NAME);
 const member = loadMember(NAME);
 const expose = provider(app, member);
-const nationalId = z.string().regex(/^\d{9,12}$/);
+const nationalId = z.string().regex(NATIONAL_ID_PATTERN);
 
 expose('households/check', z.strictObject({ national_id: nationalId, birth_event_id: z.uuid() }), async (input, ctx) => {
   const { rows } = await db.query('SELECT status FROM households WHERE national_id=$1', [input.national_id]);

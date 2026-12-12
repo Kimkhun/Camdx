@@ -21,9 +21,11 @@ export {
   Pill,
   Prefilled,
   Qr,
+  SandboxTag,
+  DataSourceBadge,
   SegmentedControl,
   Stat,
   Table,
   Tabs,
 } from './ui/primitives.tsx';
-export type { Tone } from './ui/primitives.tsx';
+export type { DataSourceInfo, Tone } from './ui/primitives.tsx';

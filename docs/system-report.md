@@ -55,7 +55,7 @@ Example: Chan Sreymom has a boy, Sok Dara.
 
 ### 4.1 The nurse
 - Signs in; gets a 15-minute `HttpOnly` cookie and a CSRF token.
-- Presses **Verify**. The ID goes in a `POST` body to the hospital, which asks `national-id` through the exchange. Back come only `valid`, `full_name`, `date_of_birth`.
+- Types the mother's ID number, family name, given name and date of birth, and presses **Verify**. This is an e-KYC information check (the CamDigiKey pattern from the CamDX sandbox wiki): the hospital asks `national-id/identity/check` through the exchange, which compares them with the MOI record (the CamDX sandbox when `DATA_SOURCE=sandbox`, else our seed). Back come only `check_type`, `score`, `incorrect_fields`, whether it passed and the card's status, never the stored name or date of birth. 20 checks per nurse per hour; every check is logged by national-id with the ID masked.
 - Ticks consent and submits. The hospital validates every field, **checks the ID again itself** (never trusting the browser), saves the birth and gives it a random `birth_event_id` and a short reference such as `BR-1A2B3C4D`.
 
 ### 4.2 Three messages

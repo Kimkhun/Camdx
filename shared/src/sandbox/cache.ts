@@ -35,6 +35,8 @@ export const REFRESH_MS = 10 * 60_000;
 
 export type SandboxStatus = {
   data_source: 'sandbox' | 'local';
+  /** DATA_SOURCE=sandbox. Requested but data_source 'local' means the sandbox is offline: show the badge. */
+  requested: boolean;
   online: boolean;
   configured: boolean;
   last_refresh: string | null;
@@ -111,6 +113,7 @@ export function createSandboxCache(options: {
     status(): SandboxStatus {
       return {
         data_source: wanted && data ? 'sandbox' : 'local',
+        requested: wanted,
         online,
         configured: options.client !== null,
         last_refresh: lastRefresh?.toISOString() ?? null,

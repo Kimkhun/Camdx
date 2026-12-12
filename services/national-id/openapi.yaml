@@ -4,11 +4,11 @@ info:
   version: 1.0.0
   description: Prototype with mock data. No human API. State-changing requests need the X-CSRF-Token header.
 paths:
-  /internal/identity/verify:
+  /internal/identity/check:
     post:
-      summary: Exchange service national-id/identity/verify
+      summary: Exchange service national-id/identity/check
       description: "Reachable only through the gateway (signature checked). Callers: hospital [CIVIL_REGISTRATION]
-        receives valid, full_name, date_of_birth; registry [PARENT_SIGN_IN] receives valid, full_name"
+        receives check_type, score, incorrect_fields, matched, document_status, data_source"
       tags:
         - exchange
       requestBody:
@@ -20,7 +20,33 @@ paths:
               additionalProperties: false
               properties:
                 national_id: {}
+                first_name: {}
+                last_name: {}
+                dob: {}
                 birth_event_id: {}
+      responses:
+        "200":
+          description: Only the fields the policy allows
+        "401":
+          description: Not signed by the gateway
+        "403":
+          description: Policy does not allow it
+  /internal/identity/verify:
+    post:
+      summary: Exchange service national-id/identity/verify
+      description: "Reachable only through the gateway (signature checked). Callers: registry [PARENT_SIGN_IN]
+        receives valid, full_name"
+      tags:
+        - exchange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                national_id: {}
       responses:
         "200":
           description: Only the fields the policy allows

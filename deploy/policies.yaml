@@ -21,11 +21,13 @@ purposes:
 
 rules:
   # ---- Birth: hospital tells each agency only what that agency needs ----
+  # e-KYC information check (CamDigiKey pattern): the hospital sends what the mother said and gets back only a
+  # score and which fields differ. It never receives the name or date of birth held by the Ministry of Interior.
   - client: hospital
-    service: national-id/identity/verify
+    service: national-id/identity/check
     purposes: [CIVIL_REGISTRATION]
-    request_fields: [national_id, birth_event_id]
-    response_fields: [valid, full_name, date_of_birth]
+    request_fields: [national_id, first_name, last_name, dob, birth_event_id]
+    response_fields: [check_type, score, incorrect_fields, matched, document_status, data_source]
 
   - client: hospital
     service: registry/birth-notifications

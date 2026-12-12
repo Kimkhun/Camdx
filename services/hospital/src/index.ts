@@ -6,9 +6,12 @@ import { AUTH_SCHEMA, seedAccounts, staffAuth } from '../../../shared/src/auth.t
 import type { Session } from '../../../shared/src/auth.ts';
 import { connectDb, insertRows } from '../../../shared/src/db.ts';
 import { loadGeo } from '../../../shared/src/geo.ts';
-import { HttpError, createApp, env, limit, start, uuidParam } from '../../../shared/src/http.ts';
+import { HttpError, createApp, demoMode, env, limit, rateLimiter, start, uuidParam } from '../../../shared/src/http.ts';
 import { ACCESS_SCHEMA, exchangeClient, exposeAccessLog, loadMember, provider, recordAccess, resettable } from '../../../shared/src/member.ts';
 import { maskId } from '../../../shared/src/mask.ts';
+import { sandboxFromEnv } from '../../../shared/src/sandbox/cache.ts';
+import { demoMothers } from '../../../shared/src/sandbox/demo.ts';
+import { NATIONAL_ID_PATTERN } from '../../../shared/src/sandbox/mapping.ts';
 import { buildSeed, khDate, newBabyRef, newTrackingNumber } from '../../../shared/src/seed.ts';
 
 const NAME = 'hospital';
@@ -49,6 +52,15 @@ const AGENCIES = ['registry', 'nsaf', 'immunization'] as const;
 type Agency = (typeof AGENCIES)[number];
 
 const facilityList = buildSeed(geo).facilities;
+
+// Organizer sandbox (read-only). The hospital reads MOH birth notices and, in demo mode, picks demo mothers.
+const sandbox = sandboxFromEnv(NAME, ['people', 'identityDocuments', 'households', 'residences', 'civilRecords', 'birthNotices', 'geoAreas', 'idpoor']);
+void sandbox.start();
+/** What the UI needs to label values: sandbox, local on purpose, or local because the sandbox is offline. */
+const dataSource = () => {
+  const s = sandbox.status();
+  return { data_source: s.data_source, offline: s.requested && s.data_source === 'local', snapshot_date: s.snapshot_date };
+};
 const facility = (code: string) => facilityList.find((f) => f.code === code)!;
 
 async function seed() {
@@ -142,7 +154,8 @@ async function ownBirth(session: Session, id: string) {
 
 const app = createApp(NAME);
 const auth = staffAuth(app, db, { prefix: '/api/hospital', role: 'nurse', kind: 'nurse' });
-const nationalId = z.string().regex(/^\d{9,12}$/, 'national ID must be 9 to 12 digits');
+const nationalId = z.string().trim().toUpperCase().regex(NATIONAL_ID_PATTERN, 'national ID: 9 to 12 digits, or a sandbox number like DOC-0184');
+const namePart = z.string().trim().min(1).max(40).regex(/^[\p{L}\p{M}' .-]+$/u, 'letters only');
 const name = z.string().trim().min(2).max(60).regex(/^[\p{L}\p{M}' .-]+$/u, 'letters only');
 
 // The hospital's catchment: villages in the provinces the demo hospitals serve (not all ~14,500 in Cambodia).
@@ -162,19 +175,31 @@ app.get('/api/hospital/villages', async (req) => {
   const f = facility(session.scope);
   const place = geo.village(f.village_code);
   return {
-    source: geo.source, demo_communes: demoCommuneCodes, villages: catchment,
+    source: geo.source, demo_communes: demoCommuneCodes, villages: catchment, ...dataSource(),
     // The facility block of the notice: type, code and location (Prakas 4772, Annex 1).
     facility: { code: f.code, name: f.name, type: f.type, village_code: f.village_code, location: place && `${place.village_name}, ${place.commune_name}, ${place.district_name}, ${place.province_name}` },
   };
 });
 
-// POST, not GET: a national ID never appears in a URL.
+// e-KYC information check. POST, not GET: a national ID never appears in a URL.
+// The answer is a score and the fields that differ; the Ministry's stored name and date of birth never come back.
+const checksPerNurse = rateLimiter(20, 3_600_000); // 20 checks per nurse per hour
+const checkBody = z.strictObject({ national_id: nationalId, first_name: namePart, last_name: namePart, dob: z.iso.date() });
 app.post('/api/hospital/verify-mother', { preHandler: limit(30) }, async (req) => {
   const session = await auth.require(req);
-  const { national_id } = z.strictObject({ national_id: nationalId }).parse(req.body);
-  const result = await call('national-id/identity/verify', { national_id }, { purpose: 'CIVIL_REGISTRATION', userId: `hospital:${session.subject}` });
+  const input = checkBody.parse(req.body);
+  checksPerNurse(session.subject);
+  const result = await call('national-id/identity/check', input, { purpose: 'CIVIL_REGISTRATION', userId: `hospital:${session.subject}` });
   if (!result.ok) throw new HttpError(502, `identity check unavailable: ${result.error}`);
   return result.data;
+});
+
+// Demo mode only: mothers taken from the organizer's sandbox, so the form can be filled with one tap.
+// When the sandbox is off or unreachable the page uses its own local demo families instead.
+app.get('/api/hospital/demo-mothers', async (req) => {
+  await auth.require(req);
+  if (!demoMode()) throw new HttpError(404, 'demo mode is off');
+  return { ...dataSource(), mothers: sandbox.active() ? demoMothers(sandbox.data(), khDate(Date.now())) : [] };
 });
 
 const phone = z.string().trim().regex(/^\+?[\d ]{6,20}$/, 'phone number: digits only');
@@ -185,7 +210,11 @@ const otherText = z.string().trim().min(2).max(60).nullable().default(null);
 const birthBody = z.strictObject({
   submission_id: z.uuid(),
   mother_national_id: nationalId,
-  mother_name: name,
+  // The nurse types the mother's names and date of birth; they are checked (e-KYC), never copied from the Ministry.
+  mother_first_name: namePart.nullable().default(null),
+  mother_last_name: namePart.nullable().default(null),
+  mother_dob: z.iso.date().nullable().default(null),
+  mother_name: name.nullable().default(null), // older clients: one field, "Family Given"
   mother_phone: phone.nullable().default(null),
   baby_sex: z.enum(['F', 'M']),
   born_at: z.iso.datetime(),
@@ -209,6 +238,8 @@ const birthBody = z.strictObject({
 app.post('/api/hospital/births', async (req) => {
   const session = await auth.require(req);
   const input = birthBody.parse(req.body);
+  const motherName = input.mother_last_name && input.mother_first_name ? `${input.mother_last_name} ${input.mother_first_name}` : input.mother_name;
+  if (!motherName) throw new HttpError(400, "mother's family name and given name are required");
   if (!geo.village(input.village_code)) throw new HttpError(400, 'unknown village code');
   if (input.place_of_birth_type === 'facility') input.place_village_code = facility(session.scope).village_code;
   else if (!input.place_village_code || !geo.village(input.place_village_code)) throw new HttpError(400, 'choose the village where the birth took place');
@@ -228,14 +259,20 @@ app.post('/api/hospital/births', async (req) => {
   const userId = `hospital:${session.subject}`;
 
   if (!existing.rows[0]) {
-    // Never trust the browser's "verified" tick: check again on the server.
-    const check = await call('national-id/identity/verify', { national_id: input.mother_national_id, birth_event_id: id }, { purpose: 'CIVIL_REGISTRATION', userId });
-    const verified = check.ok && check.data.valid === true;
+    // Never trust the browser's tick: run the e-KYC check again here. Without names and a birth date it cannot pass.
+    let verified = false;
+    if (input.mother_first_name && input.mother_last_name && input.mother_dob) {
+      const check = await call('national-id/identity/check', {
+        national_id: input.mother_national_id, first_name: input.mother_first_name, last_name: input.mother_last_name,
+        dob: input.mother_dob, birth_event_id: id,
+      }, { purpose: 'CIVIL_REGISTRATION', userId });
+      verified = check.ok && check.data.matched === true;
+    }
     await insertRows(db, 'births', [{
       birth_event_id: id, submission_id: input.submission_id, baby_ref: newBabyRef(id), facility_code: session.scope, created_by: session.subject,
       baby_name: input.baby_name, baby_sex: input.baby_sex, born_at: input.born_at, weight_grams: input.weight_grams,
-      mother_national_id: input.mother_national_id, mother_name: verified ? check.data.full_name : input.mother_name,
-      mother_dob: verified ? check.data.date_of_birth : null, mother_id_verified: verified, father_name: input.father_name,
+      mother_national_id: input.mother_national_id, mother_name: motherName,
+      mother_dob: verified ? input.mother_dob : null, mother_id_verified: verified, father_name: input.father_name,
       village_code: input.village_code, consent_given: input.consent_given,
       tracking_number: newTrackingNumber(id, input.born_at), facility_type: facility(session.scope).type,
       place_of_birth_type: input.place_of_birth_type, place_of_birth_other: input.place_of_birth_other, place_village_code: input.place_village_code,

@@ -14,6 +14,7 @@ import { maskId } from '../../../shared/src/mask.ts';
 import { signedHeaders } from '../../../shared/src/signature.ts';
 import { xroadServiceId } from '../../../shared/src/policy.ts';
 import { buildSeed, khDate } from '../../../shared/src/seed.ts';
+import { NATIONAL_ID_PATTERN } from '../../../shared/src/sandbox/mapping.ts';
 
 const NAME = 'nsaf';
 const PURPOSE = 'FAMILY_PACKAGE_ELIGIBILITY';
@@ -112,7 +113,7 @@ const expose = provider(app, member);
 
 expose(
   'birth-notifications',
-  z.strictObject({ birth_event_id: z.uuid(), baby_ref: z.string().max(20), baby_dob: z.iso.date(), commune_code: z.string().max(40), mother_national_id: z.string().regex(/^\d{9,12}$/) }),
+  z.strictObject({ birth_event_id: z.uuid(), baby_ref: z.string().max(20), baby_dob: z.iso.date(), commune_code: z.string().max(40), mother_national_id: z.string().regex(NATIONAL_ID_PATTERN) }),
   async (b, ctx) => {
     const existing = await db.query('SELECT eligible FROM cases WHERE birth_event_id=$1', [b.birth_event_id]);
     if (existing.rows[0]?.eligible == null) {

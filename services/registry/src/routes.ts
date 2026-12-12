@@ -17,6 +17,7 @@ import { decodeCertificate, encodeCertificate } from '../../../shared/src/qr.ts'
 import { ACCEPTED, CATEGORIES, NATIONALITIES, PATERNITY_BASES, checklist, childNationality, defaultPaternity, paternityOptions, registrationType, workStatus } from '../../../shared/src/legal.ts';
 import type { ChecklistInput, ChecklistRow, Nationality, RegistrationType } from '../../../shared/src/legal.ts';
 import { khDate } from '../../../shared/src/seed.ts';
+import { NATIONAL_ID_PATTERN } from '../../../shared/src/sandbox/mapping.ts';
 
 export type RegistryDeps = {
   db: Db;
@@ -410,7 +411,7 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
   const otpPerId = rateLimiter(10);
 
   app.post('/api/registry/parent/start', { preHandler: limit(20) }, async (req) => {
-    const { national_id } = z.strictObject({ national_id: z.string().regex(/^\d{9,12}$/, 'national ID must be 9 to 12 digits') }).parse(req.body);
+    const { national_id } = z.strictObject({ national_id: z.string().trim().toUpperCase().regex(NATIONAL_ID_PATTERN, 'national ID: 9 to 12 digits, or a sandbox number like DOC-0184') }).parse(req.body);
     otpPerId(sha256(national_id));
     const check = await call('national-id/identity/verify', { national_id }, { purpose: 'PARENT_SIGN_IN' });
     if (!check.ok) throw new HttpError(502, 'sign-in is temporarily unavailable');

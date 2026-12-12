@@ -9,6 +9,7 @@ import { encodeCertificate } from '../../../shared/src/qr.ts';
 import { checklist, childNationality, defaultPaternity, registrationType, workStatus } from '../../../shared/src/legal.ts';
 import { buildSeed, khDate } from '../../../shared/src/seed.ts';
 import { newUic, recordFacts, registryRoutes } from './routes.ts';
+import { NATIONAL_ID_PATTERN } from '../../../shared/src/sandbox/mapping.ts';
 
 const NAME = 'registry';
 const db = await connectDb(NAME, `
@@ -157,7 +158,7 @@ expose(
   'birth-notifications',
   z.strictObject({
     birth_event_id: z.uuid(), baby_ref: z.string().max(20), baby_name: name, baby_sex: z.enum(['F', 'M']), born_at: z.iso.datetime(),
-    mother_national_id: z.string().regex(/^\d{9,12}$/), mother_name: z.string().max(60),
+    mother_national_id: z.string().regex(NATIONAL_ID_PATTERN), mother_name: z.string().max(60),
     mother_dob: z.iso.date().nullable(), mother_id_verified: z.boolean(), father_name: name, village_code: z.string().max(40),
     facility_code: z.string().max(40), facility_name: z.string().max(100), consent_given: z.literal(true),
     // Notice of live birth (Prakas 4772, Praka 4)

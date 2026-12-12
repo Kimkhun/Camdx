@@ -476,3 +476,30 @@ export function CopyButton({ value, children }: { value: string; children?: Reac
     </div>
   );
 }
+
+/** Small tag on every value read from the organizer's CamDX sandbox (staff portals). */
+export function SandboxTag() {
+  const { t } = useI18n();
+  return (
+    <span
+      title={t('common.sandboxTagHint')}
+      className="ml-1 inline-flex items-center rounded border border-violet-200 bg-violet-50 px-1.5 py-px align-middle font-mono text-[10px] font-semibold uppercase tracking-wide text-violet-700"
+    >
+      {t('common.sandboxTag')}
+    </span>
+  );
+}
+
+export type DataSourceInfo = { data_source?: 'sandbox' | 'local'; offline?: boolean };
+
+/** "offline data" when the sandbox was asked for but could not be reached. Nothing when all is well. */
+export function DataSourceBadge({ info }: { info?: DataSourceInfo }) {
+  const { t } = useI18n();
+  if (!info?.offline) return null;
+  return (
+    <span title={t('common.offlineTagHint')} className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200 ring-inset">
+      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+      {t('common.offlineTag')}
+    </span>
+  );
+}
