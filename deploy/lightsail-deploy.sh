@@ -62,6 +62,9 @@ restore_rollback_images() {
   "${docker_cmd[@]}" rmi born-registered-app:rollback born-registered-web:rollback >/dev/null 2>&1 || true
 }
 
+compose_project=(sudo -n docker compose --project-name born-registered -f compose.yaml)
+current_compose=("${compose_project[@]}" --env-file .env)
+
 if [[ "$mode" == load-images ]]; then
   if [[ ${#docker_cmd[@]} -eq 0 ]]; then
     echo 'Docker daemon access for image loading is unavailable for this user.' >&2
@@ -71,17 +74,18 @@ if [[ "$mode" == load-images ]]; then
   "${docker_cmd[@]}" tag born-registered-app:latest born-registered-app:rollback >/dev/null 2>&1 || true
   "${docker_cmd[@]}" tag born-registered-web:latest born-registered-web:rollback >/dev/null 2>&1 || true
 
+  # Pause running services briefly so docker load does not contend with 8 containers on a 512 MB VM.
+  "${current_compose[@]}" stop >/dev/null 2>&1 || true
   if ! gzip -dc | "${docker_cmd[@]}" load; then
     echo 'Failed to load prebuilt Docker images; restoring previous image tags.' >&2
     restore_rollback_images
+    "${current_compose[@]}" start >/dev/null 2>&1 || true
     exit 1
   fi
   exit 0
 fi
 
 previous=$(git rev-parse HEAD)
-compose_project=(sudo -n docker compose --project-name born-registered -f compose.yaml)
-current_compose=("${compose_project[@]}" --env-file .env)
 compose=("${current_compose[@]}")
 candidate_env=
 trap 'if [[ -n "$candidate_env" ]]; then rm -f -- "$candidate_env"; fi' EXIT

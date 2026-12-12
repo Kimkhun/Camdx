@@ -90,26 +90,42 @@ jobs:
           trap 'rm -rf -- "$ssh_dir"' EXIT
           printf '%s\n' "$LIGHTSAIL_SSH_KEY" > "$ssh_dir/key"
           printf '%s\n' "$LIGHTSAIL_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          printf '%s\n' "$LIGHTSAIL_ENV" > "$ssh_dir/env"
 
           ssh_opts=(
             -T -i "$ssh_dir/key"
             -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
-            -o UserKnownHostsFile="$ssh_dir/known_hosts" -o ConnectTimeout=15
+            -o UserKnownHostsFile="$ssh_dir/known_hosts" -o ConnectTimeout=60
             -o ServerAliveInterval=15 -o ServerAliveCountMax=4
           )
 
+          run_ssh() {
+            local cmd=$1
+            local input_file=$2
+            local attempt rc=0
+            for attempt in 1 2 3 4; do
+              set +e
+              ssh "${ssh_opts[@]}" -- "ubuntu@$LIGHTSAIL_HOST" "$cmd" < "$input_file"
+              rc=$?
+              set -e
+              if [ "$rc" -ne 255 ] || [ "$attempt" -eq 4 ]; then
+                return "$rc"
+              fi
+              echo "SSH transport error (exit 255) on attempt $attempt/4; retrying in 15s..." >&2
+              sleep 15
+            done
+          }
+
           set +e
-          ssh "${ssh_opts[@]}" -- "ubuntu@$LIGHTSAIL_HOST" "load-images:$GITHUB_SHA" < dist-images/images.tar.gz
+          run_ssh "load-images:$GITHUB_SHA" dist-images/images.tar.gz
           load_rc=$?
           set -e
 
           if [ "$load_rc" -eq 0 ]; then
-            printf '%s\n' "$LIGHTSAIL_ENV" |
-              ssh "${ssh_opts[@]}" -- "ubuntu@$LIGHTSAIL_HOST" "prebuilt-env:$GITHUB_SHA"
+            run_ssh "prebuilt-env:$GITHUB_SHA" "$ssh_dir/env"
           elif [ "$load_rc" -eq 2 ] || [ "$load_rc" -eq 3 ]; then
             echo "Remote host returned exit $load_rc for prebuilt image load; falling back to remote build."
-            printf '%s\n' "$LIGHTSAIL_ENV" |
-              ssh "${ssh_opts[@]}" -- "ubuntu@$LIGHTSAIL_HOST" "env:$GITHUB_SHA"
+            run_ssh "env:$GITHUB_SHA" "$ssh_dir/env"
           else
             exit "$load_rc"
           fi
