@@ -65,8 +65,6 @@ const db = await connectDb(NAME, `
   ALTER TABLE registrations ADD COLUMN IF NOT EXISTS father_dob DATE;
   ALTER TABLE registrations ADD COLUMN IF NOT EXISTS mother_place_of_birth TEXT;
   ALTER TABLE registrations ADD COLUMN IF NOT EXISTS father_place_of_birth TEXT;
-  -- IDPoor's answer after registration: the baby was added to the mother's IDPoor household (null: not asked yet).
-  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS idpoor_added BOOLEAN;
   ALTER TABLE registrations ADD COLUMN IF NOT EXISTS uic TEXT;
   ALTER TABLE registrations ADD COLUMN IF NOT EXISTS uic_requested_at TIMESTAMPTZ;
   ALTER TABLE registrations ADD COLUMN IF NOT EXISTS uic_received_at TIMESTAMPTZ;
@@ -123,7 +121,7 @@ async function seed() {
       village_code: f.village.village_code, commune_code: f.village.commune_code, facility_code: b.facility.code, facility_name: b.facility.name,
       consent_given: true, status: state.status, status_reason: state.reason, certificate_number: certificate,
       qr_payload: certificate ? encodeCertificate({ no: certificate, name: b.baby_name!, dob: b.dob, commune: f.village.commune_code, issued: khDate(b.registered_at!) }, certificateKey) : null,
-      registered_at: b.registered_at, registered_by: registered ? 'seed' : null, nsaf_notified: registered ? true : null, idpoor_added: registered ? f.idpoor !== 'none' : null, received_at: b.recorded_at,
+      registered_at: b.registered_at, registered_by: registered ? 'seed' : null, nsaf_notified: registered ? true : null, received_at: b.recorded_at,
       tracking_number: b.tracking_number, facility_type: b.facility.type, place_of_birth_type: b.place_of_birth_type,
       place_village_code: b.place_village_code, birth_type: b.birth_type, attendant_type: b.attendant_type,
       mother_phone: f.mother_phone, father_phone: f.father_phone, parents_married: f.marriage !== 'none',

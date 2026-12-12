@@ -122,6 +122,10 @@ export const communeEn = {
   "sbx.ev.application": "Birth registration application {id}: {status}",
   'reg.recFromHospital': "Filled in from what the family told the nurse at the hospital. Check and correct if needed.",
   'commune.idpoorAdded': "The baby was added to the mother's IDPoor household.",
+  'commune.idpoorAddedUntil': "The baby was added to the mother's IDPoor household (card valid until {date}).",
+  'commune.idpoorNotAdded': "Not added to an IDPoor household: the mother's household is not IDPoor today.",
+  'commune.idpoorUnavailable': "IDPoor could not be asked right now.",
+  'commune.idpoorLive': "asked IDPoor just now",
 } as const;
 
 export const communeKm: Record<keyof typeof communeEn, string> = {
@@ -248,4 +252,8 @@ export const communeKm: Record<keyof typeof communeEn, string> = {
   "sbx.ev.application": "ពាក្យស្នើសុំចុះបញ្ជីកំណើត {id}៖ {status}",
   'reg.recFromHospital': "បំពេញតាមព័ត៌មានដែលគ្រួសារបានប្រាប់គិលានុបដ្ឋាយិកានៅមន្ទីរពេទ្យ។ សូមពិនិត្យ និងកែតម្រូវបើចាំបាច់។",
   'commune.idpoorAdded': "ទារកត្រូវបានបញ្ចូលទៅក្នុងគ្រួសារប័ណ្ណក្រីក្ររបស់ម្តាយ។",
+  'commune.idpoorAddedUntil': "ទារកត្រូវបានបញ្ចូលទៅក្នុងគ្រួសារប័ណ្ណក្រីក្ររបស់ម្តាយ (ប័ណ្ណមានសុពលភាពដល់ថ្ងៃ {date})។",
+  'commune.idpoorNotAdded': "មិនបានបញ្ចូលទៅក្នុងគ្រួសារប័ណ្ណក្រីក្រទេ៖ គ្រួសាររបស់ម្តាយមិនមែនជាគ្រួសារប័ណ្ណក្រីក្រនៅថ្ងៃនេះទេ។",
+  'commune.idpoorUnavailable': "មិនអាចសួរប្រព័ន្ធប័ណ្ណក្រីក្របានទេនៅពេលនេះ។",
+  'commune.idpoorLive': "បានសួរប្រព័ន្ធប័ណ្ណក្រីក្រមុននេះបន្តិច",
 };

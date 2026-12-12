@@ -75,6 +75,13 @@ rules:
     request_fields: [birth_event_id]
     response_fields: [birth_event_id, registration_status]
 
+  # ---- IDPoor: before adding a baby to a household, confirm with the owner of the fact that the birth is registered ----
+  - client: idpoor
+    service: registry/registration-status
+    purposes: [HOUSEHOLD_UPDATE]
+    request_fields: [birth_event_id]
+    response_fields: [birth_event_id, registration_status]
+
   # ---- Registry: after approval, and on behalf of the signed-in parent ----
   - client: registry
     service: national-id/identity/verify
@@ -145,9 +152,10 @@ rules:
     request_fields: [national_id, birth_event_id, baby_name, baby_sex, date_of_birth, registered_on]
     response_fields: [added]
 
+  # Asked live each time (never a stored flag): by the registrar after approval, and for the parent.
   - client: registry
     service: idpoor/household-member/status
-    purposes: [PARENT_SELF_SERVICE]
+    purposes: [HOUSEHOLD_UPDATE, PARENT_SELF_SERVICE]
     request_fields: [birth_event_id]
     response_fields: [added, added_on, card_valid_until, data_source]
 

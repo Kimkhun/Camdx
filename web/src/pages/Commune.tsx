@@ -19,6 +19,7 @@ import {
   Pill,
   Qr,
   Select,
+  SandboxTag,
   cx,
   useAction,
   usePoll,
@@ -59,6 +60,29 @@ function StatusPill({ value, revoked }: { value: string; revoked?: boolean }) {
   if (revoked) return <Pill tone="red">{t('commune.statusRevoked')}</Pill>;
   const meta = STATUS_META[value];
   return <Pill tone={meta?.[0]}>{meta ? t(meta[1]) : value}</Pill>;
+}
+
+/** Asks IDPoor live, through the exchange, whether the baby is on the household's IDPoor card. Once per certificate. */
+function IdpoorLine({ id, certificate }: { id: string; certificate: string | null }) {
+  const { t, formatDate } = useI18n();
+  const [s, setS] = useState<any>();
+  useEffect(() => {
+    setS(undefined);
+    if (!certificate) return;
+    api(`/api/registry/records/${id}/idpoor`).then(setS, () => setS({ unavailable: true }));
+  }, [id, certificate]);
+  if (!s?.asked && !s?.unavailable) return null;
+  if (s.unavailable) return <p className="mt-1.5 text-xs text-[#596579]">{t('commune.idpoorUnavailable')}</p>;
+  return s.added ? (
+    <p className="mt-1.5 inline-flex flex-wrap items-center gap-1.5 text-xs font-medium text-emerald-700">
+      <Icon name="check" className="h-3.5 w-3.5" />
+      {s.card_valid_until ? t('commune.idpoorAddedUntil', { date: formatDate(s.card_valid_until) }) : t('commune.idpoorAdded')}
+      {s.data_source === 'sandbox' && <SandboxTag />}
+      <span className="font-normal text-[#596579]">· {t('commune.idpoorLive')}</span>
+    </p>
+  ) : (
+    <p className="mt-1.5 text-xs text-[#596579]">{t('commune.idpoorNotAdded')} · {t('commune.idpoorLive')}</p>
+  );
 }
 
 function Detail({ id, session, onChange }: { id: string; session: StaffSession; onChange: () => void }) {
@@ -593,11 +617,7 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
                   </span>
                 )}
               </p>
-              {r.idpoor_added && (
-                <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-                  <Icon name="check" className="h-3.5 w-3.5" /> {t('commune.idpoorAdded')}
-                </p>
-              )}
+              <IdpoorLine id={id} certificate={r.certificate_number} />
             </div>
           </div>
         )}

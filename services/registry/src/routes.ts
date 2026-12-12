@@ -262,13 +262,23 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
     const registeredOn = khDate(record.registered_at);
     const result = await call('nsaf/registration-confirmed', { birth_event_id: record.birth_event_id, registered_on: registeredOn }, { purpose: 'FAMILY_PACKAGE_ELIGIBILITY', userId });
     // IDPoor: if the mother's household is IDPoor (the live sandbox coverage for sandbox people), the baby is added to it.
-    const idpoor = await call('idpoor/birth-registered', {
+    // IDPoor confirms the registration with us, checks the household and answers; we keep no copy of the answer.
+    await call('idpoor/birth-registered', {
       national_id: record.mother_national_id, birth_event_id: record.birth_event_id, baby_name: record.baby_name,
       baby_sex: record.baby_sex, date_of_birth: khDate(record.born_at), registered_on: registeredOn,
     }, { purpose: 'HOUSEHOLD_UPDATE', userId });
-    await db.query('UPDATE registrations SET nsaf_notified=$2, idpoor_added=$3 WHERE birth_event_id=$1', [record.birth_event_id, result.ok, idpoor.ok ? idpoor.data.added === true : null]);
+    await db.query('UPDATE registrations SET nsaf_notified=$2 WHERE birth_event_id=$1', [record.birth_event_id, result.ok]);
     return result.ok;
   }
+
+  // The registrar asks IDPoor live (through the exchange) whether the baby is on the household's card. Not polled:
+  // the page asks once when the registered record opens.
+  app.get('/api/registry/records/:id/idpoor', async (req) => {
+    const { session, record } = await ownRecord(req);
+    if (record.status !== 'registered') return { asked: false };
+    const r = await call('idpoor/household-member/status', { birth_event_id: record.birth_event_id }, { purpose: 'HOUSEHOLD_UPDATE', userId: `registry:${session.subject}` });
+    return r.ok ? { asked: true, ...r.data } : { asked: true, unavailable: true };
+  });
 
   app.post('/api/registry/records/:id/approve', async (req) => {
     const { session, record } = await ownRecord(req);

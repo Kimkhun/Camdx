@@ -7,8 +7,8 @@
 import { z } from 'zod';
 import { connectDb, insertRows } from '../../../shared/src/db.ts';
 import { loadGeo } from '../../../shared/src/geo.ts';
-import { createApp, env, start } from '../../../shared/src/http.ts';
-import { ACCESS_SCHEMA, exposeAccessLog, loadMember, provider, recordAccess, resettable, sandboxStatusRoute } from '../../../shared/src/member.ts';
+import { HttpError, createApp, env, start } from '../../../shared/src/http.ts';
+import { ACCESS_SCHEMA, exchangeClient, exposeAccessLog, loadMember, provider, recordAccess, resettable, sandboxStatusRoute } from '../../../shared/src/member.ts';
 import { buildSeed, khDate } from '../../../shared/src/seed.ts';
 import { NATIONAL_ID_PATTERN } from '../../../shared/src/sandbox/mapping.ts';
 import { sandboxFromEnv } from '../../../shared/src/sandbox/cache.ts';
@@ -45,12 +45,7 @@ function sandboxStatus(nationalId: string): 'poor' | 'pending' | 'none' | null {
 async function seed() {
   const { families, births } = buildSeed(geo);
   await insertRows(db, 'households', families.filter((f) => f.idpoor !== 'none').map((f) => ({ national_id: f.national_id, status: f.idpoor })));
-  // Registered babies of IDPoor families are already on their household's card.
-  const added = births.filter((b) => b.registered_at && b.family.idpoor !== 'none');
-  await insertRows(db, 'household_additions', added.map((b) => ({
-    birth_event_id: b.birth_event_id, household_ref: b.family.national_id, data_source: 'local',
-    baby_name: b.baby_name, baby_sex: b.baby_sex, date_of_birth: b.dob, added_on: khDate(b.registered_at!),
-  })));
+  // No babies are pre-added: an addition only ever happens through the live flow below.
   for (const b of births) {
     await db.query(`INSERT INTO access_log (birth_event_id, action, actor, purpose, accessed_at) VALUES ($1,$2,$3,$4,$5)`,
       [b.birth_event_id, CHECKED.action, CHECKED.actor, 'FAMILY_PACKAGE_ELIGIBILITY', b.recorded_at]);
@@ -61,6 +56,7 @@ if ((await db.query('SELECT 1 FROM households LIMIT 1')).rowCount === 0) await s
 const app = createApp(NAME);
 const member = loadMember(NAME);
 const expose = provider(app, member);
+const call = exchangeClient(member);
 const nationalId = z.string().regex(NATIONAL_ID_PATTERN);
 
 expose('households/check', z.strictObject({ national_id: nationalId, birth_event_id: z.uuid() }), async (input, ctx) => {
@@ -93,6 +89,10 @@ expose(
     date_of_birth: z.iso.date(), registered_on: z.iso.date(),
   }),
   async (b, ctx) => {
+    // Do not take the message's word for it: ask the civil registry (the owner of the fact) whether this birth is registered.
+    const reg = await call('registry/registration-status', { birth_event_id: b.birth_event_id }, { purpose: 'HOUSEHOLD_UPDATE' });
+    if (!reg.ok) throw new HttpError(502, 'could not confirm the registration with the civil registry');
+    if (reg.data.registration_status !== 'registered') return { added: false };
     const household = await householdOf(b.national_id);
     if (!household) return { added: false };
     await db.query(

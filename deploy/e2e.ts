@@ -182,6 +182,11 @@ check("IDPoor: the baby was added to the mother's IDPoor household after registr
   && pack.data.idpoor.data_source === (demoMothers.data.data_source === 'sandbox' ? 'sandbox' : 'local')
   && (demoMothers.data.data_source !== 'sandbox' || /^\d{4}-\d{2}-\d{2}$/.test(pack.data.idpoor.card_valid_until ?? '')), pack.data.idpoor);
 check('IDPoor: the parent sees no household id or IDPoor level', !/HOUSEHOLD-|"poor"|level/.test(JSON.stringify(pack.data)), pack.data);
+const live = await registrar.get(`/api/registry/records/${id}/idpoor`);
+check('IDPoor: the registrar asks IDPoor live and gets "added"', live.data.asked === true && live.data.added === true, live.data);
+const trail = (await admin.get('/api/gateway/audit')).data.items;
+check('IDPoor confirmed the registration with the civil registry before adding the baby (exchange log)',
+  trail.some((e: any) => e.client === 'idpoor' && e.service === 'registry/registration-status' && e.purpose === 'HOUSEHOLD_UPDATE' && e.result === 'ALLOWED'), trail.slice(0, 5));
 const log = await parent.get(`/api/registry/parent/children/${id}/access-log`);
 const actors = new Set(log.data.items.map((i: any) => i.actor));
 for (const actor of ['Hospital nurse', 'Commune registrar', 'NSAF benefits officer', 'Provincial health officer', 'IDPoor (MoP)', 'National ID (MoI)']) {
