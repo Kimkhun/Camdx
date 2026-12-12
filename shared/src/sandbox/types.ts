@@ -136,3 +136,25 @@ export type EventNotification = {
   correlation_id: string;
   subject_version: number;
 };
+
+export type ServiceApplication = {
+  id: string;
+  service_id: string;
+  applicant_id: string;
+  related_person_id?: string;
+  related_record_id?: string;
+  related_record_type?: string;
+  submitted_at?: string;
+  status: 'DRAFT' | 'SUBMITTED' | 'UNDER_REVIEW' | 'APPROVED' | 'REJECTED' | 'COMPLETED';
+  source_owner_id: string;
+};
+
+export type LostReport = {
+  id: string;
+  person_id: string;
+  document_id: string;
+  area_id?: string;
+  reported_at: string;
+  status: 'REPORTED' | 'VERIFIED' | 'REJECTED' | 'FORWARDED';
+  source_owner_id: string;
+};

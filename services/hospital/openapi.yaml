@@ -108,6 +108,28 @@ paths:
           description: Not signed in
         "403":
           description: Not allowed
+  /api/hospital/birth-notice-lookup:
+    post:
+      summary: Find a CamDX sandbox MOH birth notice naming the mother or father (link instead of a new person)
+      tags:
+        - people
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                mother_national_id: {}
+                father_national_id: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
   /api/hospital/births:
     post:
       summary: Record a birth and send it to three agencies
@@ -126,6 +148,7 @@ paths:
                 mother_first_name: {}
                 mother_last_name: {}
                 mother_dob: {}
+                father_national_id: {}
                 baby_sex: {}
                 born_at: {}
                 weight_grams: {}

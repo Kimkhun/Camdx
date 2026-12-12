@@ -166,6 +166,8 @@ paths:
                 father_phone: {}
                 parents_married: {}
                 paternity_acknowledged: {}
+                sandbox_birth_notice_id: {}
+                sandbox_child_id: {}
       responses:
         "200":
           description: Filtered response

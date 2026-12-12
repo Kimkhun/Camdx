@@ -26,7 +26,7 @@ export type DemoMother = {
   father_name: string | null;
   idpoor: OurEligibility | 'none';
   sandbox_area: string | null; // name of the sandbox area of her ACTIVE residence (fictional code, labelled in the UI)
-  baby: { name: string; sex: 'F' | 'M' } | null; // from a sandbox BirthNotice naming her as parent, if any
+  baby: { name: string; sex: 'F' | 'M' } | null; // a NOT_REGISTERED child on a sandbox BirthNotice naming her, if any
 };
 
 export function demoMothers(d: Partial<Snapshot>, today: string, ids: readonly string[] = DEMO_MOTHER_IDS): DemoMother[] {
@@ -47,7 +47,8 @@ export function demoMothers(d: Partial<Snapshot>, today: string, ids: readonly s
     const coverage = d.idpoor?.find((c) => households.some((h) => h.household_id === c.household_id));
     const residence = d.residences?.find((r) => r.person_id === id && r.status === 'ACTIVE');
     const area = residence && d.geoAreas?.find((a) => a.id === residence.area_id);
-    const notice = d.birthNotices?.find((b) => b.parent_id === id);
+    // Only an unregistered child is the baby being recorded now; a registered one is an older sibling.
+    const notice = d.birthNotices?.find((b) => b.parent_id === id && person(b.child_id)?.civil_registration_status === 'NOT_REGISTERED');
     const child = person(notice?.child_id);
 
     out.push({
@@ -57,6 +58,39 @@ export function demoMothers(d: Partial<Snapshot>, today: string, ids: readonly s
       idpoor: coverage ? eligibilityOf(coverage, today) : 'none',
       sandbox_area: area ? (area.name_en ?? area.name_kh) : null,
       baby: child ? { name: child.full_name, sex: child.gender === 'M' ? 'M' : 'F' } : null,
+    });
+  }
+  return out;
+}
+
+/**
+ * Families whose sandbox BirthNotice names a NOT_REGISTERED child (feature C). In v1.0 there is one: BIRTH-NOTICE-0007,
+ * child PERSON-0060, and its parent_id is the FATHER (PERSON-0007), so the link is found through the father's ID.
+ * The household's other adult woman is suggested as the mother; she has no ID document in the MOI records.
+ */
+export type LinkDemo = {
+  notice_id: string; child_id: string; child_name: string; child_sex: 'F' | 'M'; birth_date: string;
+  parent: { person_id: string; national_id: string; full_name: string; full_name_kh: string | null; sex: 'F' | 'M' };
+  other_adult: { person_id: string; full_name: string; first_name: string; last_name: string; dob: string; has_national_id: boolean } | null;
+};
+
+export function linkDemos(d: Partial<Snapshot>): LinkDemo[] {
+  const out: LinkDemo[] = [];
+  for (const n of d.birthNotices ?? []) {
+    const child = d.people?.find((p) => p.id === n.child_id);
+    const parent = d.people?.find((p) => p.id === n.parent_id);
+    const nid = d.identityDocuments?.find((x) => x.person_id === n.parent_id && x.document_type === 'NATIONAL_ID');
+    if (!child || child.civil_registration_status !== 'NOT_REGISTERED' || !parent || !nid) continue;
+    const hh = d.households?.find((h) => h.member_ids.includes(n.parent_id) && h.member_ids.includes(n.child_id));
+    const adult = hh?.member_ids.map((id) => d.people?.find((p) => p.id === id))
+      .find((p) => p && p.id !== parent.id && p.id !== child.id && p.gender !== parent.gender && p.dob < '2008-01-01');
+    out.push({
+      notice_id: n.id, child_id: child.id, child_name: child.full_name, child_sex: child.gender === 'M' ? 'M' : 'F', birth_date: n.birth_date,
+      parent: { person_id: parent.id, national_id: nid.document_ref, full_name: parent.full_name, full_name_kh: parent.full_name_kh ?? null, sex: parent.gender === 'F' ? 'F' : 'M' },
+      other_adult: adult ? {
+        person_id: adult.id, full_name: adult.full_name, first_name: adult.first_name_en ?? '', last_name: adult.last_name_en ?? '', dob: adult.dob,
+        has_national_id: !!d.identityDocuments?.some((x) => x.person_id === adult.id && x.document_type === 'NATIONAL_ID'),
+      } : null,
     });
   }
   return out;

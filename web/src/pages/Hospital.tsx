@@ -45,6 +45,7 @@ const PURPOSE_KEYS: Record<string, TranslationKey> = {
 };
 
 type DemoMother = {
+  key: string; fatherId?: string; bornOn?: string; noMotherId?: boolean;
   label: string; label_km?: string; sex: string; id: string; first: string; last: string; dob: string; phone: string;
   father: string; fatherPhone: string; married: string; baby: string; weight: string; commune: number; village: number;
   sandbox?: { person_id: string; document_status: string; idpoor: string; married: string; area: string | null };
@@ -52,21 +53,40 @@ type DemoMother = {
 // Our own synthetic demo families (shared/src/seed.ts), used when the CamDX sandbox is off or offline.
 // Phone numbers start with 000: obviously fake.
 const LOCAL_DEMO_MOTHERS: DemoMother[] = [
-  { label: 'Chan Sreymom', sex: 'M', id: '000100004521', last: 'Chan', first: 'Sreymom', dob: '1998-03-14', phone: '000 000 100', father: 'Sok Vibol', fatherPhone: '000 000 500', married: 'yes', baby: 'Sok Dara', weight: '3250', commune: 0, village: 0 },
-  { label: 'Keo Bopha', sex: 'F', id: '000100001002', last: 'Keo', first: 'Bopha', dob: '1995-07-02', phone: '000 000 101', father: 'Ly Sambath', fatherPhone: '000 000 501', married: 'yes', baby: 'Ly Sreyroth', weight: '2980', commune: 0, village: 1 },
-  { label: 'Lim Sreyneang', sex: 'M', id: '000100001003', last: 'Lim', first: 'Sreyneang', dob: '2000-11-23', phone: '000 000 102', father: 'Chhun Piseth', fatherPhone: '000 000 502', married: 'yes', baby: 'Chhun Vireak', weight: '3420', commune: 1, village: 0 },
-  { label: 'Ouk Chantrea', sex: 'M', id: '000100001004', last: 'Ouk', first: 'Chantrea', dob: '1999-01-09', phone: '000 000 103', father: '', fatherPhone: '', married: 'no', baby: 'Ouk Sovan', weight: '3100', commune: 0, village: 2 },
+  { key: 'local-chan', label: 'Chan Sreymom', sex: 'M', id: '000100004521', last: 'Chan', first: 'Sreymom', dob: '1998-03-14', phone: '000 000 100', father: 'Sok Vibol', fatherPhone: '000 000 500', married: 'yes', baby: 'Sok Dara', weight: '3250', commune: 0, village: 0 },
+  { key: 'local-keo', label: 'Keo Bopha', sex: 'F', id: '000100001002', last: 'Keo', first: 'Bopha', dob: '1995-07-02', phone: '000 000 101', father: 'Ly Sambath', fatherPhone: '000 000 501', married: 'yes', baby: 'Ly Sreyroth', weight: '2980', commune: 0, village: 1 },
+  { key: 'local-lim', label: 'Lim Sreyneang', sex: 'M', id: '000100001003', last: 'Lim', first: 'Sreyneang', dob: '2000-11-23', phone: '000 000 102', father: 'Chhun Piseth', fatherPhone: '000 000 502', married: 'yes', baby: 'Chhun Vireak', weight: '3420', commune: 1, village: 0 },
+  { key: 'local-ouk', label: 'Ouk Chantrea', sex: 'M', id: '000100001004', last: 'Ouk', first: 'Chantrea', dob: '1999-01-09', phone: '000 000 103', father: '', fatherPhone: '', married: 'no', baby: 'Ouk Sovan', weight: '3100', commune: 0, village: 2 },
 ];
 
 /** A sandbox person from /api/hospital/demo-mothers, turned into a form pre-fill. */
+const DEMO_BABY_NAMES = ['Dara', 'Sreyroth', 'Vireak', 'Malis', 'Sovan', 'Chanthou'];
 function fromSandbox(m: any, i: number): DemoMother {
   return {
-    label: m.full_name, label_km: m.full_name_kh ?? undefined, id: m.national_id, first: m.first_name, last: m.last_name, dob: m.dob,
+    key: m.person_id, label: m.full_name, label_km: m.full_name_kh ?? undefined, id: m.national_id, first: m.first_name, last: m.last_name, dob: m.dob,
     sex: m.baby?.sex ?? (i % 2 ? 'F' : 'M'), phone: `000 000 ${200 + i}`, father: m.father_name ?? '', fatherPhone: m.father_name ? `000 000 ${600 + i}` : '',
-    married: m.married, baby: m.baby?.name ?? '', weight: String(2900 + i * 120), commune: i % 2, village: i,
+    married: m.married, baby: m.baby?.name ?? `${m.last_name} ${DEMO_BABY_NAMES[i % DEMO_BABY_NAMES.length]}`, weight: String(2900 + i * 120), commune: i % 2, village: i,
     sandbox: { person_id: m.person_id, document_status: m.document_status, idpoor: m.idpoor, married: m.married, area: m.sandbox_area },
   };
 }
+
+/** Feature C demo: a sandbox birth notice for an unregistered child, found through the father's ID. */
+function fromLinkedFamily(f: any, i: number): DemoMother {
+  const mother = f.other_adult;
+  return {
+    key: f.notice_id, fatherId: f.parent.sex === 'M' ? f.parent.national_id : undefined, bornOn: f.birth_date, noMotherId: !mother?.has_national_id,
+    label: `${f.parent.full_name} 🔗`, label_km: f.parent.full_name_kh ? `${f.parent.full_name_kh} 🔗` : undefined,
+    id: '', first: mother?.first_name ?? '', last: mother?.last_name ?? '', dob: mother?.dob ?? '', sex: f.child_sex, phone: '000 000 290',
+    father: f.parent.sex === 'M' ? f.parent.full_name : '', fatherPhone: '000 000 690', married: 'unknown', baby: f.child_name,
+    weight: '3050', commune: i % 2, village: 3,
+  };
+}
+
+type NoticeMatch = {
+  kind: 'link' | 'registered'; via: 'mother' | 'father'; notice_id: string; notice_status: string; child_id: string;
+  child_name: string | null; child_name_kh: string | null; child_sex: 'F' | 'M' | null; birth_date: string;
+  facility_name: string | null; application: { id: string; status: string } | null;
+};
 
 type IdentityCheck = { check_type: 'INFO'; score: number; incorrect_fields: string[]; matched: boolean; document_status: string | null; data_source: 'sandbox' | 'local' };
 type Village = { code: string; label: string; label_km?: string; commune_code: string };
@@ -113,6 +133,7 @@ const emptyForm = () => ({
   mother_phone: '',
   village_code: '',
   father_name: '',
+  father_national_id: '',
   father_phone: '',
   parents_married: '',
   paternity_acknowledged: false,
@@ -175,6 +196,31 @@ function newId() {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
+/** Feature C: a sandbox MOH birth notice already names this parent. */
+function NoticePanel({ notice: n, bornAt, onUse }: { notice: NoticeMatch; bornAt: string; onUse: () => void }) {
+  const { t, label } = useI18n();
+  const child = label(n.child_name ?? n.child_id, n.child_name_kh ?? undefined);
+  const params = { notice: n.notice_id, child, date: n.birth_date, facility: n.facility_name ?? '—', via: t(n.via === 'father' ? 'hospital.viaFather' : 'hospital.viaMother') };
+  if (n.kind === 'link') {
+    return (
+      <div className="mb-4 rounded-lg border border-sky-200 bg-sky-50/60 p-3.5 text-sm">
+        <p className="font-semibold text-[#1d1d1f]">🔗 {t('hospital.noticeLinkTitle', params)} <SandboxTag /></p>
+        <p className="mt-1 text-xs text-[#4A5568]">{t('hospital.noticeLinkBody', params)}</p>
+        {n.application && <p className="mt-1 text-xs text-[#4A5568]">{t('hospital.noticeApplication', { id: n.application.id, status: n.application.status.toLowerCase().replace('_', ' ') })}</p>}
+        <Button type="button" variant="secondary" className="mt-2 text-xs" icon="check" onClick={onUse}>{t('hospital.noticeUse')}</Button>
+      </div>
+    );
+  }
+  const sameDay = bornAt.slice(0, 10) === n.birth_date;
+  return (
+    <div className="mb-4">
+      <Alert tone={sameDay ? 'amber' : 'gray'}>
+        {sameDay ? '⚠️ ' + t('hospital.noticeDuplicate', params) : 'ℹ️ ' + t('hospital.noticeSibling', params)} <SandboxTag />
+      </Alert>
+    </div>
+  );
+}
+
 /** The e-KYC answer: a match, which fields differ, or a card that cannot be used. Never the stored values. */
 function IdentityResult({ check }: { check: IdentityCheck }) {
   const { t } = useI18n();
@@ -203,6 +249,7 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
   const [identity, setIdentity] = useState<IdentityCheck>();
   const [mothers, setMothers] = useState<DemoMother[]>(LOCAL_DEMO_MOTHERS);
   const [source, setSource] = useState<DataSourceInfo>();
+  const [notice, setNotice] = useState<NoticeMatch | null>();
   const [result, setResult] = useState<any>();
   const [villages, setVillages] = useState<Village[]>([]);
   const [demoCommunes, setDemoCommunes] = useState<string[]>([]);
@@ -226,7 +273,7 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
     if (!demo.demo) return;
     api('/api/hospital/demo-mothers')
       .then((data) => {
-        if (data.mothers?.length) setMothers(data.mothers.map(fromSandbox));
+        if (data.mothers?.length) setMothers([...data.mothers.map(fromSandbox), ...(data.linked_families ?? []).map(fromLinkedFamily)]);
         setSource({ data_source: data.data_source, offline: data.offline });
       })
       .catch(() => {})
@@ -249,13 +296,28 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
       }),
     [run, session.csrf],
   );
+  // Feature C: is there a sandbox MOH birth notice for this mother (or the father)? Link to it instead of a new person.
+  const lookupNotice = useCallback(
+    (motherId: string, fatherId: string) => {
+      const ok = (v: string) => /^(\d{9,12}|DOC-\d{4,6})$/.test(v);
+      if (!ok(motherId) && !ok(fatherId)) return setNotice(undefined);
+      api('/api/hospital/birth-notice-lookup', { csrf: session.csrf, body: { mother_national_id: ok(motherId) ? motherId : null, father_national_id: ok(fatherId) ? fatherId : null } })
+        .then((data) => setNotice(data.match))
+        .catch(() => setNotice(undefined));
+    },
+    [session.csrf],
+  );
+  const applyNotice = (n: NoticeMatch) =>
+    set({ baby_name: n.child_name ?? form.baby_name, baby_sex: n.child_sex ?? form.baby_sex, born_at: `${n.birth_date}T09:00` });
+
   const canVerify = form.mother_national_id.length >= 8 && !!form.mother_first_name.trim() && !!form.mother_last_name.trim() && !!form.mother_dob;
 
   const fill = useCallback(
     (m: DemoMother) => {
       const inCommune = villages.filter((v) => v.commune_code === demoCommunes[m.commune]);
       setIdentity(undefined);
-      setCurrent(m.id);
+      setNotice(undefined);
+      setCurrent(m.key);
       setForm({
         ...emptyForm(),
         mother_national_id: m.id,
@@ -264,16 +326,19 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
         mother_dob: m.dob,
         mother_phone: m.phone,
         father_name: m.father,
+        father_national_id: m.fatherId ?? '',
         father_phone: m.fatherPhone,
         parents_married: m.married,
+        born_at: m.bornOn ? `${m.bornOn}T09:00` : localNow(),
         baby_name: m.baby,
         baby_sex: m.sex,
         weight_grams: m.weight,
         village_code: inCommune[m.village % inCommune.length]?.code ?? '',
       });
-      void verifyId({ national_id: m.id, first_name: m.first, last_name: m.last, dob: m.dob });
+      if (m.id) void verifyId({ national_id: m.id, first_name: m.first, last_name: m.last, dob: m.dob });
+      lookupNotice(m.id, m.fatherId ?? '');
     },
-    [villages, demoCommunes, verifyId],
+    [villages, demoCommunes, verifyId, lookupNotice],
   );
 
   const started = useRef(false);
@@ -282,7 +347,7 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
     started.current = true;
     fill(mothers[0]);
   }, [demo.demo, villages, mothersReady, mothers, fill]);
-  const currentMother = mothers.find((m) => m.id === current);
+  const currentMother = mothers.find((m) => m.key === current);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -296,6 +361,7 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
           weight_grams: Number(form.weight_grams),
           baby_name: form.baby_name.trim() || null,
           father_name: form.father_name.trim() || null,
+          father_national_id: (form.father_name.trim() && form.father_national_id) || null,
           mother_phone: form.mother_phone.trim() || null,
           mother_first_name: form.mother_first_name.trim(),
           mother_last_name: form.mother_last_name.trim(),
@@ -315,6 +381,7 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
       // Start the next birth from an empty form; the receipt stays on top. A demo mother is one tap away above the form.
       setForm(emptyForm());
       setIdentity(undefined);
+      setNotice(undefined);
       setCurrent(undefined);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
@@ -354,6 +421,11 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
         >
           <div className="space-y-3">
             {!result.mother_id_verified && <Alert tone="amber">{t('hospital.manualCheckWarn')}</Alert>}
+            {result.linked && (
+              <Alert tone="blue">
+                🔗 {t('hospital.linkedReceipt', { notice: result.linked.notice_id, child: result.linked.child_id })} <SandboxTag />
+              </Alert>
+            )}
             <div className="grid gap-3 md:grid-cols-3">
               {result.deliveries.map((d: Delivery) => (
                 <div
@@ -411,13 +483,13 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
             <DataSourceBadge info={source} />
             {mothers.map((m) => (
               <button
-                key={m.id}
+                key={m.key}
                 type="button"
                 onClick={() => fill(m)}
-                title={m.sandbox ? `${m.sandbox.person_id} · ${t('hospital.demoFromSandbox')}` : undefined}
+                title={m.sandbox ? `${m.sandbox.person_id} · ${t('hospital.demoFromSandbox')}` : m.fatherId ? t('hospital.demoLinkedHint') : undefined}
                 className={cx(
                   'min-h-[32px] cursor-pointer rounded-full border px-3 py-1 font-semibold transition',
-                  current === m.id
+                  current === m.key
                     ? 'border-primary-500 bg-primary-500 text-white'
                     : 'border-[#E2E8F0] bg-[#f8fafc] text-[#4A5568] hover:border-primary-500 hover:text-primary-500',
                 )}
@@ -527,12 +599,16 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                     busy={busy === 'verify'}
                     disabled={!canVerify}
                     title={canVerify ? undefined : t('hospital.ekycNeedsAll')}
-                    onClick={() => void verifyId({ national_id: form.mother_national_id, first_name: form.mother_first_name, last_name: form.mother_last_name, dob: form.mother_dob })}
+                    onClick={() => {
+                      void verifyId({ national_id: form.mother_national_id, first_name: form.mother_first_name, last_name: form.mother_last_name, dob: form.mother_dob });
+                      lookupNotice(form.mother_national_id, form.father_national_id);
+                    }}
                   >
                     {t('hospital.verifyId')}
                   </Button>
                 </div>
                 {identity && <IdentityResult check={identity} />}
+                {currentMother?.noMotherId && !form.mother_national_id && <Alert tone="amber">{t('hospital.demoNoMotherId')}</Alert>}
               </div>
 
               <label className="label min-w-0">
@@ -591,6 +667,19 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                   onChange={(e) => set({ father_phone: e.target.value })}
                 />
               </label>
+              <label className="label min-w-0 sm:col-span-2">
+                {t('hospital.fatherId')} <span className="hint">{t('hospital.optional')} · {t('hospital.fatherIdHint')}</span>
+                <input
+                  className="field font-mono tracking-wider"
+                  autoComplete="off"
+                  disabled={!form.father_name.trim()}
+                  pattern="(\d{9,12}|DOC-\d{4,6})"
+                  title={t('hospital.nationalIdHint')}
+                  value={form.father_national_id}
+                  onChange={(e) => set({ father_national_id: e.target.value.toUpperCase().replace(/[^\dDOC-]/g, '').slice(0, 12) })}
+                  onBlur={() => lookupNotice(form.mother_national_id, form.father_national_id)}
+                />
+              </label>
               <div className="min-w-0 sm:col-span-2">
                 <span className="label">
                   {t('hn.married')} <span className="hint">· {t('hn.notOnNotice')}</span>
@@ -626,6 +715,7 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
           </SectionBlock>
 
           <SectionBlock n={4} title={t('hospital.stepBaby')} aside={prefilled && <Prefilled />}>
+            {notice && <NoticePanel notice={notice} bornAt={form.born_at} onUse={() => applyNotice(notice)} />}
             <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
               <label className="label min-w-0">
                 {t('hospital.babyName')} <span className="hint">{t('hospital.babyNameHint')}</span>

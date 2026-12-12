@@ -10,6 +10,7 @@ import { checklist, childNationality, defaultPaternity, registrationType, workSt
 import { buildSeed, khDate } from '../../../shared/src/seed.ts';
 import { newUic, recordFacts, registryRoutes } from './routes.ts';
 import { NATIONAL_ID_PATTERN } from '../../../shared/src/sandbox/mapping.ts';
+import { sandboxFromEnv } from '../../../shared/src/sandbox/cache.ts';
 
 const NAME = 'registry';
 const db = await connectDb(NAME, `
@@ -66,6 +67,9 @@ const db = await connectDb(NAME, `
   ALTER TABLE registrations ADD COLUMN IF NOT EXISTS uic TEXT;
   ALTER TABLE registrations ADD COLUMN IF NOT EXISTS uic_requested_at TIMESTAMPTZ;
   ALTER TABLE registrations ADD COLUMN IF NOT EXISTS uic_received_at TIMESTAMPTZ;
+  -- CamDX sandbox ids, next to ours: the MOH birth notice and child this birth was linked to (feature C).
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS sandbox_birth_notice_id TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS sandbox_child_id TEXT;
   -- Praka 23 has two kinds of acknowledgement; the old single value was the one made before the registrar.
   UPDATE registrations SET paternity_basis='acknowledged_before_registrar_with_mother_consent' WHERE paternity_basis='acknowledgement';
   CREATE TABLE IF NOT EXISTS deaths (
@@ -146,7 +150,10 @@ await seedAccounts(db, geo.demoCommunes.map((villages, i) => ({
 })));
 
 const app = createApp(NAME);
-registryRoutes(app, { db, geo, call: exchangeClient(member), certificateKey, certificatePublicKey });
+// Organizer sandbox (read-only): the MOI records behind the registrar's document checklist.
+const sandbox = sandboxFromEnv(NAME, ['people', 'identityDocuments', 'residences', 'civilRecords', 'geoAreas', 'birthNotices', 'serviceDefinitions', 'serviceApplications', 'lostReports']);
+void sandbox.start();
+registryRoutes(app, { db, geo, call: exchangeClient(member), certificateKey, certificatePublicKey, sandbox });
 
 // ───────── Services offered to the exchange ─────────
 const expose = provider(app, member);
@@ -166,6 +173,7 @@ expose(
     place_village_code: text(40), birth_type: text(20), birth_type_other: text(60), attendant_type: text(20), attendant_other: text(60),
     mother_phone: text(20), father_phone: text(20),
     parents_married: z.boolean().nullable().default(null), paternity_acknowledged: z.boolean().default(false),
+    sandbox_birth_notice_id: text(40), sandbox_child_id: text(40),
   }),
   async (b, ctx) => {
     const village = geo.village(b.village_code);

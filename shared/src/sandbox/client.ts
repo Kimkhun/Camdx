@@ -11,6 +11,8 @@ export const DOCUMENTED_FILTERS: Record<string, readonly string[]> = {
   '/moi/open-api/v1/residences': ['person_id', 'household_id', 'area_id', 'status'],
   '/moi/open-api/v1/civil-records': ['record_type', 'person_id', 'related_person_id', 'birth_notice_id', 'registration_area_id', 'status'],
   '/moi/open-api/v1/service-definitions': ['provider_id', 'service_type'],
+  '/moi/open-api/v1/service-applications': ['service_id', 'applicant_id', 'related_person_id', 'status'],
+  '/moi/open-api/v1/lost-reports': ['person_id', 'document_id', 'area_id', 'status'],
   '/moh/open-api/v1/facilities': ['organization_id', 'facility_type', 'area_id'],
   '/moh/open-api/v1/birth-notices': ['child_id', 'parent_id', 'facility_id', 'area_id', 'status', 'guardian_id'],
   '/mop/open-api/v1/geo-areas': ['code', 'level', 'parent_code'],

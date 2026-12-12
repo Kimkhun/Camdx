@@ -6,7 +6,7 @@ import { log } from '../mask.ts';
 import { sandboxClient } from './client.ts';
 import type { SandboxClient } from './client.ts';
 import { SANDBOX_SNAPSHOT, normDocRef } from './mapping.ts';
-import type { BirthNotice, CivilRecord, Coverage, Facility, GeoArea, Household, IdentityDocument, Person, Residence, ServiceDefinition } from './types.ts';
+import type { BirthNotice, CivilRecord, Coverage, Facility, GeoArea, Household, IdentityDocument, LostReport, Person, Residence, ServiceApplication, ServiceDefinition } from './types.ts';
 
 /** Collection name → list route and fixed filters. */
 export const COLLECTIONS = {
@@ -16,6 +16,9 @@ export const COLLECTIONS = {
   residences: { path: '/moi/open-api/v1/residences', filters: {} },
   civilRecords: { path: '/moi/open-api/v1/civil-records', filters: {} },
   serviceDefinitions: { path: '/moi/open-api/v1/service-definitions', filters: { service_type: 'BIRTH' } },
+  // Beyond the brief, small and useful: the birth-registration applications, and lost-card reports behind LOST IDs.
+  serviceApplications: { path: '/moi/open-api/v1/service-applications', filters: {} },
+  lostReports: { path: '/moi/open-api/v1/lost-reports', filters: {} },
   facilities: { path: '/moh/open-api/v1/facilities', filters: {} },
   birthNotices: { path: '/moh/open-api/v1/birth-notices', filters: {} },
   geoAreas: { path: '/mop/open-api/v1/geo-areas', filters: {} },
@@ -27,7 +30,7 @@ export const COLLECTIONS = {
 export type CollectionName = keyof typeof COLLECTIONS;
 export type Snapshot = {
   people: Person[]; identityDocuments: IdentityDocument[]; households: Household[]; residences: Residence[];
-  civilRecords: CivilRecord[]; serviceDefinitions: ServiceDefinition[]; facilities: Facility[]; birthNotices: BirthNotice[];
+  civilRecords: CivilRecord[]; serviceDefinitions: ServiceDefinition[]; serviceApplications: ServiceApplication[]; lostReports: LostReport[]; facilities: Facility[]; birthNotices: BirthNotice[];
   geoAreas: GeoArea[]; idpoor: Coverage[]; familyPackage: Coverage[]; hef: Coverage[];
 };
 
@@ -105,6 +108,22 @@ export function createSandboxCache(options: {
       timer = null;
     },
     refresh,
+    /**
+     * One person's residences or civil records, asked live from /moi/open-api/v1/people/{id}/... as the brief says.
+     * If the live call fails, the same answer is worked out from the cached collection, and `via` says so.
+     */
+    async personList<T extends Residence | CivilRecord>(sub: 'residences' | 'civil-records', personId: string, filters: Record<string, string> = {}): Promise<{ items: T[]; via: 'live' | 'cache' }> {
+      if (options.client && online) {
+        try {
+          return { items: await options.client.listAll<T>(`/moi/open-api/v1/people/${encodeURIComponent(personId)}/${sub}`, filters), via: 'live' };
+        } catch {
+          /* fall through to the cache */
+        }
+      }
+      const all = (sub === 'residences' ? data?.residences : data?.civilRecords) ?? [];
+      const mine = all.filter((x) => x.person_id === personId || ('related_person_id' in x && x.related_person_id === personId));
+      return { items: mine.filter((x) => Object.entries(filters).every(([k, v]) => (x as Record<string, unknown>)[k] === v)) as T[], via: 'cache' };
+    },
     /** True when callers should read sandbox data. False → use local mocks and show "offline data". */
     active: (): boolean => wanted && data !== null,
     data: (): Partial<Snapshot> => data ?? {},

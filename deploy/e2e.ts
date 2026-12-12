@@ -285,6 +285,28 @@ check('registrar accepts it', (await registrar.post(`/api/registry/records/${pap
 check('row becomes verified', rowOf(await detailOf(paper), 'residence')?.status === 'verified');
 check('...and it registers with nothing to confirm', (await registrar.post(`/api/registry/records/${paper.id}/approve`, {})).status === 200);
 
+section('CamDX sandbox: linking and the MOI checklist');
+const localChecks = await registrar.get(`/api/registry/records/${id}/sandbox-checks`);
+check('a mother from our own seed has no sandbox checklist (and nothing breaks)', localChecks.status === 200 && localChecks.data.available === false, localChecks.data);
+if (demoMothers.data.data_source === 'sandbox') {
+  const link = await nurse.post('/api/hospital/birth-notice-lookup', { mother_national_id: null, father_national_id: 'DOC-0007' });
+  check("C: the father's ID finds BIRTH-NOTICE-0007 for unregistered PERSON-0060", link.data.match?.kind === 'link' && link.data.match.notice_id === 'BIRTH-NOTICE-0007' && link.data.match.child_id === 'PERSON-0060', link.data);
+  const tep = demoMothers.data.mothers.find((m: any) => m.person_id === 'PERSON-0064');
+  const sib = await nurse.post('/api/hospital/birth-notice-lookup', { mother_national_id: tep.national_id, father_national_id: null });
+  check('C: a notice whose child is registered is only a warning', sib.data.match?.kind === 'registered', sib.data);
+  const linked = await nurse.post('/api/hospital/births', {
+    ...submission, submission_id: randomUUID(), birth_type: 'single', mother_national_id: tep.national_id, mother_first_name: tep.first_name,
+    mother_last_name: tep.last_name, mother_dob: tep.dob, father_name: 'OUK Kosal', father_national_id: 'DOC-0007', parents_married: null,
+  });
+  check('C: the birth is linked to the sandbox notice; our own reference is kept', linked.data.linked?.notice_id === 'BIRTH-NOTICE-0007' && /^BR-/.test(linked.data.baby_ref ?? 'BR-'), linked.data);
+  const sc = await registrar.get(`/api/registry/records/${linked.data.id}/sandbox-checks`);
+  const row = (c: string) => sc.data.rows?.find((r: any) => r.category === c);
+  check('D: the registrar sees 4 MOI rows for a sandbox mother', sc.data.available === true && sc.data.rows.length === 4, sc.data);
+  check('D: identity, residence and paternity are met from the MOI sandbox', row('mother_identity')?.status === 'ok' && row('residence')?.status === 'ok' && row('paternity')?.status === 'ok', sc.data.rows);
+  check('D: birth proof shows our notice and the linked sandbox notice', row('birth_proof')?.evidence.some((e: any) => e.kind === 'sandbox_notice' && e.notice_id === 'BIRTH-NOTICE-0007'), row('birth_proof'));
+  check('D: every row says where it came from and when', sc.data.rows.every((r: any) => r.evidence.every((e: any) => e.source && e.checked_at)), sc.data.rows);
+}
+
 section('Death notification');
 const death = await nurse.post('/api/hospital/deaths', { deceased_national_id: '000100001010', deceased_name: 'Kong Sreypov', died_on: new Date().toISOString().slice(0, 10), village_code: villages[0].code, cause: 'SECRET-CAUSE' });
 check('sent to the registry', death.data.delivered, death.data);

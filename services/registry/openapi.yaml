@@ -82,6 +82,26 @@ paths:
           description: Not signed in
         "403":
           description: Not allowed
+  /api/registry/records/{id}/sandbox-checks:
+    get:
+      summary: Document checklist from the CamDX sandbox MOI records (mother identity, residence, paternity, birth
+        proof)
+      tags:
+        - people
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
   /api/registry/records/{id}/approve:
     post:
       summary: Approve and issue certificate
@@ -468,6 +488,8 @@ paths:
                 father_phone: {}
                 parents_married: {}
                 paternity_acknowledged: {}
+                sandbox_birth_notice_id: {}
+                sandbox_child_id: {}
       responses:
         "200":
           description: Only the fields the policy allows

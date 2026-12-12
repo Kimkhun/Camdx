@@ -41,7 +41,9 @@ rules:
                      place_village_code, birth_type, birth_type_other, attendant_type, attendant_other,
                      mother_phone, father_phone,
                      # Asked by this prototype, not on the notice
-                     parents_married, paternity_acknowledged]
+                     parents_married, paternity_acknowledged,
+                     # CamDX sandbox ids when the birth links to an existing MOH birth notice
+                     sandbox_birth_notice_id, sandbox_child_id]
     response_fields: [birth_event_id, received]
 
   - client: hospital

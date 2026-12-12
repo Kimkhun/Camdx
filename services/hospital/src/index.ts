@@ -10,7 +10,8 @@ import { HttpError, createApp, demoMode, env, limit, rateLimiter, start, uuidPar
 import { ACCESS_SCHEMA, exchangeClient, exposeAccessLog, loadMember, provider, recordAccess, resettable } from '../../../shared/src/member.ts';
 import { maskId } from '../../../shared/src/mask.ts';
 import { sandboxFromEnv } from '../../../shared/src/sandbox/cache.ts';
-import { demoMothers } from '../../../shared/src/sandbox/demo.ts';
+import { demoMothers, linkDemos } from '../../../shared/src/sandbox/demo.ts';
+import { findBirthNotice } from '../../../shared/src/sandbox/link.ts';
 import { NATIONAL_ID_PATTERN } from '../../../shared/src/sandbox/mapping.ts';
 import { buildSeed, khDate, newBabyRef, newTrackingNumber } from '../../../shared/src/seed.ts';
 
@@ -37,6 +38,11 @@ const db = await connectDb(NAME, `
   ALTER TABLE births ADD COLUMN IF NOT EXISTS father_phone TEXT;
   ALTER TABLE births ADD COLUMN IF NOT EXISTS parents_married BOOLEAN;
   ALTER TABLE births ADD COLUMN IF NOT EXISTS paternity_acknowledged BOOLEAN;
+  -- CamDX sandbox ids, kept NEXT TO ours (never instead of them). Father's ID: used only to find an existing notice.
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS father_national_id TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS sandbox_mother_id TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS sandbox_child_id TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS sandbox_birth_notice_id TEXT;
   CREATE TABLE IF NOT EXISTS deliveries (
     event_id UUID NOT NULL, agency TEXT NOT NULL, status TEXT NOT NULL, error TEXT, attempts INT NOT NULL DEFAULT 0,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (event_id, agency));
@@ -54,7 +60,7 @@ type Agency = (typeof AGENCIES)[number];
 const facilityList = buildSeed(geo).facilities;
 
 // Organizer sandbox (read-only). The hospital reads MOH birth notices and, in demo mode, picks demo mothers.
-const sandbox = sandboxFromEnv(NAME, ['people', 'identityDocuments', 'households', 'residences', 'civilRecords', 'birthNotices', 'geoAreas', 'idpoor']);
+const sandbox = sandboxFromEnv(NAME, ['people', 'identityDocuments', 'households', 'residences', 'civilRecords', 'birthNotices', 'facilities', 'geoAreas', 'idpoor', 'serviceApplications']);
 void sandbox.start();
 /** What the UI needs to label values: sandbox, local on purpose, or local because the sandbox is offline. */
 const dataSource = () => {
@@ -107,6 +113,8 @@ function payloadFor(agency: Agency, b: any) {
           mother_phone: b.mother_phone, father_phone: b.father_phone,
           // Not on the notice: asked by this prototype so the registrar knows which paternity document to look for.
           parents_married: b.parents_married, paternity_acknowledged: b.paternity_acknowledged,
+          // Sandbox ids when this birth was linked to an existing MOH birth notice (feature C); null otherwise.
+          sandbox_birth_notice_id: b.sandbox_birth_notice_id ?? null, sandbox_child_id: b.sandbox_child_id ?? null,
         },
       };
     case 'nsaf':
@@ -194,12 +202,27 @@ app.post('/api/hospital/verify-mother', { preHandler: limit(30) }, async (req) =
   return result.data;
 });
 
+// Feature C: is there already a sandbox MOH birth notice naming this mother (or the father, if his ID is given)?
+// Answers with the notice and the child it names, so the nurse links to it instead of creating a second person.
+const sandboxPerson = (nationalId: string | null | undefined) => (nationalId ? sandbox.nationalIdDocument(nationalId)?.person_id ?? null : null);
+const noticeFor = (motherId: string, fatherId?: string | null) =>
+  sandbox.active() ? findBirthNotice(sandbox.data(), { mother: sandboxPerson(motherId), father: sandboxPerson(fatherId) }) : null;
+const lookupsPerNurse = rateLimiter(60, 3_600_000);
+app.post('/api/hospital/birth-notice-lookup', { preHandler: limit(30) }, async (req) => {
+  const session = await auth.require(req);
+  const input = z.strictObject({ mother_national_id: nationalId.nullable().default(null), father_national_id: nationalId.nullable().default(null) }).parse(req.body);
+  if (!input.mother_national_id && !input.father_national_id) throw new HttpError(400, "give the mother's or the father's ID number");
+  lookupsPerNurse(session.subject);
+  return { ...dataSource(), match: sandbox.active() ? findBirthNotice(sandbox.data(), { mother: sandboxPerson(input.mother_national_id), father: sandboxPerson(input.father_national_id) }) : null };
+});
+
 // Demo mode only: mothers taken from the organizer's sandbox, so the form can be filled with one tap.
 // When the sandbox is off or unreachable the page uses its own local demo families instead.
 app.get('/api/hospital/demo-mothers', async (req) => {
   await auth.require(req);
   if (!demoMode()) throw new HttpError(404, 'demo mode is off');
-  return { ...dataSource(), mothers: sandbox.active() ? demoMothers(sandbox.data(), khDate(Date.now())) : [] };
+  const on = sandbox.active();
+  return { ...dataSource(), mothers: on ? demoMothers(sandbox.data(), khDate(Date.now())) : [], linked_families: on ? linkDemos(sandbox.data()) : [] };
 });
 
 const phone = z.string().trim().regex(/^\+?[\d ]{6,20}$/, 'phone number: digits only');
@@ -221,6 +244,7 @@ const birthBody = z.strictObject({
   weight_grams: z.number().int().min(300).max(7000),
   baby_name: name.nullable(),
   father_name: name.nullable(),
+  father_national_id: nationalId.nullable().default(null), // optional; only to find an existing MOH birth notice
   father_phone: phone.nullable().default(null),
   village_code: z.string().max(40),
   place_of_birth_type: z.enum(['facility', 'home', 'other']).default('facility'),
@@ -268,6 +292,8 @@ app.post('/api/hospital/births', async (req) => {
       }, { purpose: 'CIVIL_REGISTRATION', userId });
       verified = check.ok && check.data.matched === true;
     }
+    const match = noticeFor(input.mother_national_id, input.father_national_id);
+    const linked = match?.kind === 'link' ? match : null;
     await insertRows(db, 'births', [{
       birth_event_id: id, submission_id: input.submission_id, baby_ref: newBabyRef(id), facility_code: session.scope, created_by: session.subject,
       baby_name: input.baby_name, baby_sex: input.baby_sex, born_at: input.born_at, weight_grams: input.weight_grams,
@@ -279,6 +305,9 @@ app.post('/api/hospital/births', async (req) => {
       birth_type: input.birth_type, birth_type_other: input.birth_type_other, attendant_type: input.attendant_type, attendant_other: input.attendant_other,
       mother_phone: input.mother_phone, father_phone: input.father_name ? input.father_phone : null,
       parents_married: input.parents_married, paternity_acknowledged: input.paternity_acknowledged,
+      father_national_id: input.father_name ? input.father_national_id : null,
+      sandbox_mother_id: sandboxPerson(input.mother_national_id),
+      sandbox_child_id: linked?.child_id ?? null, sandbox_birth_notice_id: linked?.notice_id ?? null,
     }]);
   }
   const { rows } = await db.query('SELECT * FROM births WHERE birth_event_id=$1', [id]);
@@ -288,6 +317,7 @@ app.post('/api/hospital/births', async (req) => {
     baby_ref: rows[0].baby_ref,
     tracking_number: rows[0].tracking_number,
     mother_id_verified: rows[0].mother_id_verified,
+    linked: rows[0].sandbox_birth_notice_id ? { notice_id: rows[0].sandbox_birth_notice_id, child_id: rows[0].sandbox_child_id } : null,
     deliveries: (await deliveriesFor([id]))(id),
     fields_sent: fieldsSent(rows[0]),
   };

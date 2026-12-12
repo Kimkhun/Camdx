@@ -18,6 +18,9 @@ import { ACCEPTED, CATEGORIES, NATIONALITIES, PATERNITY_BASES, checklist, childN
 import type { ChecklistInput, ChecklistRow, Nationality, RegistrationType } from '../../../shared/src/legal.ts';
 import { khDate } from '../../../shared/src/seed.ts';
 import { NATIONAL_ID_PATTERN } from '../../../shared/src/sandbox/mapping.ts';
+import type { SandboxCache } from '../../../shared/src/sandbox/cache.ts';
+import { birthServiceRequirements, sandboxChecklist } from '../../../shared/src/sandbox/checklist.ts';
+import type { CivilRecord, Residence } from '../../../shared/src/sandbox/types.ts';
 
 export type RegistryDeps = {
   db: Db;
@@ -25,6 +28,7 @@ export type RegistryDeps = {
   call: (service: string, payload: object, options: CallOptions) => Promise<CallResult>;
   certificateKey: KeyObject;
   certificatePublicKey: KeyObject;
+  sandbox?: SandboxCache;
 };
 
 export const REGISTRAR = 'Commune registrar';
@@ -203,6 +207,34 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
         'SELECT certificate_number, revoke_reason, correction_reason, replaced_at FROM certificate_history WHERE birth_event_id=$1 ORDER BY replaced_at DESC',
         [record.birth_event_id],
       )).rows,
+    };
+  });
+
+  // Feature D: the document checklist from the organizer's sandbox (MOI). Shown next to our own legal checklist,
+  // never replacing it. Sandbox people only: a mother from our own seed gets { available: false }.
+  app.get('/api/registry/records/:id/sandbox-checks', async (req) => {
+    const { record } = await ownRecord(req);
+    const sb = deps.sandbox;
+    const s = sb?.status();
+    const source = { data_source: s?.data_source ?? 'local', offline: !!s?.requested && s?.data_source === 'local', snapshot_date: s?.snapshot_date ?? null };
+    const doc = sb?.active() ? sb.nationalIdDocument(record.mother_national_id) : undefined;
+    const mother = doc && sb!.personById(doc.person_id);
+    if (!sb || !mother) return { ...source, available: false };
+    const [residences, civilRecords] = await Promise.all([
+      sb.personList<Residence>('residences', mother.id),
+      sb.personList<CivilRecord>('civil-records', mother.id),
+    ]);
+    await recordAccess(db, [record.birth_event_id], { action: 'Checked documents in the Ministry of Interior records', actor: REGISTRAR, purpose: 'CIVIL_REGISTRATION' });
+    return {
+      ...source,
+      available: true,
+      mother: { person_id: mother.id, full_name: mother.full_name, full_name_kh: mother.full_name_kh ?? null },
+      rows: sandboxChecklist({
+        data: sb.data(), mother, residences, civilRecords,
+        ourNotice: { tracking_number: record.tracking_number, received_at: record.received_at },
+        sandboxNoticeId: record.sandbox_birth_notice_id, checkedAt: new Date().toISOString(),
+      }),
+      service_requirements: birthServiceRequirements(sb.data()),
     };
   });
 

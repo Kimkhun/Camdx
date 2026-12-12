@@ -25,6 +25,7 @@ import {
 } from '../lib/ui.tsx';
 import type { ChecklistRow, StaffSession, Tone } from '../lib/ui.tsx';
 import { LEGAL } from '../lib/legal.ts';
+import { SandboxChecks } from './SandboxChecks.tsx';
 
 type CommuneTab = 'births' | 'deaths';
 
@@ -178,6 +179,8 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
           <h3 className="mb-2 text-sm font-bold text-[#1d1d1f]">{t('reg.checklistTitle')}</h3>
           <DocChecklist rows={rows} registered={r.status === 'registered'} />
         </div>
+
+        <SandboxChecks id={id} />
 
         {r.uploads?.length > 0 && (
           <div>
