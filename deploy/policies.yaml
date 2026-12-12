@@ -17,7 +17,7 @@ purposes:
   PARENT_SIGN_IN: Confirm a parent's identity at sign-in
   PARENT_SELF_SERVICE: Show a parent their own child's status
   BENEFIT_STOP: Stop payments after a registered death
-  HOUSEHOLD_UPDATE: Update a household after a registered death
+  HOUSEHOLD_UPDATE: Update a household after a registered birth or death
 
 rules:
   # ---- Birth: hospital tells each agency only what that agency needs ----
@@ -137,6 +137,19 @@ rules:
     purposes: [BENEFIT_STOP]
     request_fields: [birth_event_ids, registered_on]
     response_fields: [received, stopped]
+
+  # After registration: if the mother's household is IDPoor, the baby is added to it (name, sex, date of birth only).
+  - client: registry
+    service: idpoor/birth-registered
+    purposes: [HOUSEHOLD_UPDATE]
+    request_fields: [national_id, birth_event_id, baby_name, baby_sex, date_of_birth, registered_on]
+    response_fields: [added]
+
+  - client: registry
+    service: idpoor/household-member/status
+    purposes: [PARENT_SELF_SERVICE]
+    request_fields: [birth_event_id]
+    response_fields: [added, added_on, card_valid_until, data_source]
 
   - client: registry
     service: idpoor/death-registered

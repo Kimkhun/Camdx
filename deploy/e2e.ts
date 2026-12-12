@@ -178,6 +178,10 @@ const child = children.data.items.find((c: any) => c.id === id);
 check('parent sees the certificate', child?.certificate?.number === approve.data.certificate_number, child);
 const pack = await parent.get(`/api/registry/parent/children/${id}/family-package`);
 check('Family Package status shown', pack.data.eligibility === 'eligible' && pack.data.payment_status === 'paid', pack.data);
+check("IDPoor: the baby was added to the mother's IDPoor household after registration", pack.data.idpoor?.added === true
+  && pack.data.idpoor.data_source === (demoMothers.data.data_source === 'sandbox' ? 'sandbox' : 'local')
+  && (demoMothers.data.data_source !== 'sandbox' || /^\d{4}-\d{2}-\d{2}$/.test(pack.data.idpoor.card_valid_until ?? '')), pack.data.idpoor);
+check('IDPoor: the parent sees no household id or IDPoor level', !/HOUSEHOLD-|"poor"|level/.test(JSON.stringify(pack.data)), pack.data);
 const log = await parent.get(`/api/registry/parent/children/${id}/access-log`);
 const actors = new Set(log.data.items.map((i: any) => i.actor));
 for (const actor of ['Hospital nurse', 'Commune registrar', 'NSAF benefits officer', 'Provincial health officer', 'IDPoor (MoP)', 'National ID (MoI)']) {

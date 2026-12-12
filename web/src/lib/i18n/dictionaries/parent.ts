@@ -46,6 +46,8 @@ export const parentEn = {
   'parent.demo4': 'Ung Theary (twins)',
   'parent.demo5': 'Oeun Sreypich (paper family book)',
   'parent.demo6': 'Chhim Davy (father not recorded)',
+  'parent.idpoorAdded': "Your baby was added to your household's IDPoor card.",
+  'parent.idpoorAddedUntil': "Your baby was added to your household's IDPoor card (valid until {date}).",
 } as const;
 
 export const parentKm: Record<keyof typeof parentEn, string> = {
@@ -96,4 +98,6 @@ export const parentKm: Record<keyof typeof parentEn, string> = {
   'parent.demo4': 'Ung Theary (កូនភ្លោះ)',
   'parent.demo5': 'Oeun Sreypich (សៀវភៅគ្រួសារជាក្រដាស)',
   'parent.demo6': 'Chhim Davy (មិនកត់ត្រាឪពុក)',
+  'parent.idpoorAdded': "ទារករបស់អ្នកត្រូវបានបញ្ចូលទៅក្នុងប័ណ្ណក្រីក្ររបស់គ្រួសារអ្នក។",
+  'parent.idpoorAddedUntil': "ទារករបស់អ្នកត្រូវបានបញ្ចូលទៅក្នុងប័ណ្ណក្រីក្ររបស់គ្រួសារអ្នក (មានសុពលភាពដល់ថ្ងៃ {date})។",
 };

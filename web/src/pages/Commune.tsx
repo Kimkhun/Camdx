@@ -593,6 +593,11 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
                   </span>
                 )}
               </p>
+              {r.idpoor_added && (
+                <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                  <Icon name="check" className="h-3.5 w-3.5" /> {t('commune.idpoorAdded')}
+                </p>
+              )}
             </div>
           </div>
         )}

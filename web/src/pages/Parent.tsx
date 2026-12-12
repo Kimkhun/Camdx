@@ -14,6 +14,7 @@ import {
   Pill,
   Prefilled,
   Qr,
+  SandboxTag,
   cx,
   useAction,
   useDemo,
@@ -410,6 +411,16 @@ function Child({ child, csrf, onChange }: { child: any; csrf: string; onChange: 
         <Pill tone={payment ? PACKAGE_TONE[payment] : 'gray'}>
           {payment ? paymentLabel(payment) : '…'}
         </Pill>
+        {/* IDPoor: added automatically to the household's card once the birth is registered (when the family is IDPoor). */}
+        {pack.data?.idpoor?.added && (
+          <p className="mt-3 flex flex-wrap items-center gap-1.5 text-sm text-[#2D3748]">
+            <Icon name="check" className="h-4 w-4 text-emerald-700" />
+            {pack.data.idpoor.card_valid_until
+              ? t('parent.idpoorAddedUntil', { date: formatDate(pack.data.idpoor.card_valid_until) })
+              : t('parent.idpoorAdded')}
+            {pack.data.idpoor.data_source === 'sandbox' && <SandboxTag />}
+          </p>
+        )}
       </Section>
 
       <Section

@@ -5,7 +5,7 @@ import type { AuditData } from '../shared/src/audit.ts';
 import { birthReported, eventEnvelope } from '../shared/src/event.ts';
 import { checklist } from '../shared/src/legal.ts';
 import type { Snapshot } from '../shared/src/sandbox/cache.ts';
-import { householdCoverage } from '../shared/src/sandbox/eligibility.ts';
+import { eligibleHousehold, householdCoverage } from '../shared/src/sandbox/eligibility.ts';
 import { sandboxFacts } from '../shared/src/sandbox/facts.ts';
 
 const x = 'x';
@@ -30,6 +30,13 @@ test('E: pending beats not eligible; one eligible record beats both; another hou
   assert.equal(householdCoverage(d, 'P-MOTHER', [cov('H1', 'NOT_ELIGIBLE'), cov('H1', 'PENDING')], '2026-12-12'), 'check_pending');
   assert.equal(householdCoverage(d, 'P-MOTHER', [cov('H1', 'PENDING'), cov('H1', 'ELIGIBLE', '2027-01-01')], '2026-12-12'), 'eligible');
   assert.equal(householdCoverage(d, 'P-MOTHER', [cov('H2', 'ELIGIBLE', '2027-01-01')], '2026-12-12'), 'none');
+});
+
+test('IDPoor: the newborn joins the household with a current ELIGIBLE coverage; none when expired or not covered', () => {
+  assert.deepEqual(eligibleHousehold(d, 'P-MOTHER', [cov('H1', 'ELIGIBLE', '2027-04-29')], '2026-12-12'), { household_id: 'H1', valid_until: '2027-04-29' });
+  assert.equal(eligibleHousehold(d, 'P-MOTHER', [cov('H1', 'ELIGIBLE', '2026-11-30')], '2026-12-12'), null);
+  assert.equal(eligibleHousehold(d, 'P-MOTHER', [cov('H1', 'NOT_ELIGIBLE')], '2026-12-12'), null);
+  assert.equal(eligibleHousehold(d, 'P-MOTHER', [cov('H2', 'ELIGIBLE', '2027-01-01')], '2026-12-12'), null);
 });
 
 test('F: the BIRTH_REPORTED envelope has the sandbox shape and no personal data', () => {

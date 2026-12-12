@@ -259,8 +259,14 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
   });
 
   async function notifyNsaf(record: any, userId: string): Promise<boolean> {
-    const result = await call('nsaf/registration-confirmed', { birth_event_id: record.birth_event_id, registered_on: khDate(record.registered_at) }, { purpose: 'FAMILY_PACKAGE_ELIGIBILITY', userId });
-    await db.query('UPDATE registrations SET nsaf_notified=$2 WHERE birth_event_id=$1', [record.birth_event_id, result.ok]);
+    const registeredOn = khDate(record.registered_at);
+    const result = await call('nsaf/registration-confirmed', { birth_event_id: record.birth_event_id, registered_on: registeredOn }, { purpose: 'FAMILY_PACKAGE_ELIGIBILITY', userId });
+    // IDPoor: if the mother's household is IDPoor (the live sandbox coverage for sandbox people), the baby is added to it.
+    const idpoor = await call('idpoor/birth-registered', {
+      national_id: record.mother_national_id, birth_event_id: record.birth_event_id, baby_name: record.baby_name,
+      baby_sex: record.baby_sex, date_of_birth: khDate(record.born_at), registered_on: registeredOn,
+    }, { purpose: 'HOUSEHOLD_UPDATE', userId });
+    await db.query('UPDATE registrations SET nsaf_notified=$2, idpoor_added=$3 WHERE birth_event_id=$1', [record.birth_event_id, result.ok, idpoor.ok ? idpoor.data.added === true : null]);
     return result.ok;
   }
 
@@ -548,8 +554,14 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
 
   app.get('/api/registry/parent/children/:id/family-package', async (req) => {
     const { record } = await ownChild(req);
-    const result = await call('nsaf/family-package/status', { birth_event_id: record.birth_event_id }, { purpose: 'PARENT_SELF_SERVICE', userId: 'parent' });
-    return result.ok ? result.data : { eligibility: 'unavailable', payment_status: 'unavailable' };
+    const [result, idpoor] = await Promise.all([
+      call('nsaf/family-package/status', { birth_event_id: record.birth_event_id }, { purpose: 'PARENT_SELF_SERVICE', userId: 'parent' }),
+      call('idpoor/household-member/status', { birth_event_id: record.birth_event_id }, { purpose: 'PARENT_SELF_SERVICE', userId: 'parent' }),
+    ]);
+    return {
+      ...(result.ok ? result.data : { eligibility: 'unavailable', payment_status: 'unavailable' }),
+      idpoor: idpoor.ok ? idpoor.data : null,
+    };
   });
 
   app.get('/api/registry/parent/children/:id/access-log', async (req) => {
