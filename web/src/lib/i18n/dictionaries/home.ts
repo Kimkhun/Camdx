@@ -44,7 +44,7 @@ export const homeEn = {
 
   'portal.parent.title': 'Parent Portal',
   'portal.parent.who': 'Mother or father',
-  'portal.parent.desc': 'View birth certificate, Family Package benefits, and record access log.',
+  'portal.parent.desc': 'View your child’s birth certificate and record access log.',
 
   'portal.dashboard.title': 'Public Statistics',
   'portal.dashboard.who': 'Planners & public',
@@ -52,7 +52,7 @@ export const homeEn = {
 
   'portal.hospital.title': 'Hospital',
   'portal.hospital.who': 'Nurse / midwife',
-  'portal.hospital.desc': 'Record a birth or death notification once at the facility.',
+  'portal.hospital.desc': 'Record a live birth notification once at the health facility.',
 
   'portal.commune.title': 'Commune Office',
   'portal.commune.who': 'Civil registrar',
@@ -112,9 +112,9 @@ export const homeKm: Record<keyof typeof homeEn, string> = {
   'portal.verify.who': 'សាលារៀន ធនាគារ សាធារណជន',
   'portal.verify.desc': 'ជ្រើសរើសរូបភាពកូដ QR ស្កេនដោយកាមេរ៉ា ឬបិទភ្ជាប់លេខកូដសំបុត្រកំណើត។',
 
-  'portal.parent.title': 'សេវាសម្រាប់ឪពុកម្តាយ',
-  'portal.parent.who': 'ម្តាយ ឬឪពុក',
-  'portal.parent.desc': 'មើលសំបុត្រកំណើត ស្ថានភាពប្រាក់ឧបត្ថម្ភកញ្ចប់គ្រួសារ និងប្រវត្តិអ្នកដែលបានចូលមើលកំណត់ត្រា។',
+  'portal.parent.title': 'វិបផតថលឪពុកម្តាយ',
+  'portal.parent.who': 'ឪពុក ឬម្តាយ',
+  'portal.parent.desc': 'មើលសំបុត្រកំណើតកូន និងប្រវត្តិអ្នកចូលមើលទិន្នន័យ។',
 
   'portal.dashboard.title': 'ស្ថិតិសាធារណៈ',
   'portal.dashboard.who': 'អ្នករៀបចំផែនការ និងសាធារណជន',
@@ -122,7 +122,7 @@ export const homeKm: Record<keyof typeof homeEn, string> = {
 
   'portal.hospital.title': 'មន្ទីរពេទ្យ',
   'portal.hospital.who': 'គិលានុបដ្ឋាក គិលានុបដ្ឋាយិកា និងឆ្មប',
-  'portal.hospital.desc': 'កត់ត្រាការជូនដំណឹងអំពីកំណើត ឬមរណភាពតែម្តងនៅមន្ទីរពេទ្យ។',
+  'portal.hospital.desc': 'កត់ត្រាការជូនដំណឹងអំពីកំណើតរស់តែម្តងនៅមូលដ្ឋានសុខាភិបាល។',
 
   'portal.commune.title': 'សាលាឃុំ / សង្កាត់',
   'portal.commune.who': 'មន្ត្រីអត្រានុកូលដ្ឋាន',

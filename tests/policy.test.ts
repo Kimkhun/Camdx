@@ -44,6 +44,24 @@ test('step by step: the hospital sends its notice to the commune registry only; 
   assert.equal(nsaf.some((f) => /name|address|weight|village/.test(f)), false);
   // Immunization is out of scope: no member, no rule.
   assert.equal(policy.rules.some((r) => /immunization/.test(r.client + r.service)), false);
+  // Death notification/registration is out of scope: no death rule or BENEFIT_STOP purpose.
+  assert.equal('BENEFIT_STOP' in policy.purposes, false);
+  assert.equal(policy.rules.some((r) => /death/.test(r.service) || r.purposes.includes('BENEFIT_STOP')), false);
+});
+
+test('Khmer names, father ID, and parent ID addresses are allow-listed on birth and parent-verify rules', () => {
+  const birthRule = policy.rules.find((r) => r.client === 'hospital' && r.service === 'registry/birth-notifications')!;
+  for (const field of ['mother_name_kh', 'father_name_kh', 'baby_name_kh', 'father_national_id', 'mother_id_address', 'father_id_address']) {
+    assert.equal(birthRule.request_fields.includes(field), true, `missing ${field} on birth-notifications`);
+  }
+  assert.equal(birthRule.request_fields.includes('weight_grams'), false);
+
+  const verifyRule = policy.rules.find((r) => r.client === 'registry' && r.service === 'national-id/identity/verify')!;
+  assert.equal(verifyRule.purposes.includes('PARENT_SIGN_IN'), true);
+  assert.equal(verifyRule.purposes.includes('PARENT_SELF_SERVICE'), true);
+  for (const field of ['full_name_kh', 'dob', 'gender', 'document_status', 'issued_date', 'expired_date', 'person_id', 'address', 'address_kh', 'data_source']) {
+    assert.equal(verifyRule.response_fields.includes(field), true, `missing ${field} on identity/verify`);
+  }
 });
 
 test('the field filter strips anything not on the list, including inside lists', () => {

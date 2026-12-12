@@ -130,6 +130,28 @@ paths:
           description: Not signed in
         "403":
           description: Not allowed
+  /api/hospital/parent-links:
+    post:
+      summary: Resolve verified MOI marriage, family links, and National ID addresses for mother/father IDs
+      tags:
+        - people
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                mother_national_id: {}
+                father_national_id: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
   /api/hospital/births:
     post:
       summary: Record a birth and send it to three agencies
@@ -147,13 +169,18 @@ paths:
                 mother_national_id: {}
                 mother_first_name: {}
                 mother_last_name: {}
+                mother_name_kh: {}
                 mother_dob: {}
+                mother_id_address: {}
                 father_national_id: {}
+                father_name: {}
+                father_name_kh: {}
+                father_id_address: {}
                 baby_sex: {}
                 born_at: {}
                 weight_grams: {}
                 baby_name: {}
-                father_name: {}
+                baby_name_kh: {}
                 village_code: {}
                 consent_given: {}
       responses:
@@ -186,31 +213,6 @@ paths:
           schema:
             type: string
             format: uuid
-      responses:
-        "200":
-          description: OK
-        "401":
-          description: Not signed in
-        "403":
-          description: Not allowed
-  /api/hospital/deaths:
-    post:
-      summary: Record a death (cause is never sent)
-      tags:
-        - people
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              properties:
-                deceased_national_id: {}
-                deceased_name: {}
-                died_on: {}
-                village_code: {}
-                cause: {}
       responses:
         "200":
           description: OK

@@ -19,7 +19,9 @@ import type { ChecklistInput, ChecklistRow, Nationality, RegistrationType } from
 import { khDate } from '../../../shared/src/seed.ts';
 import { NATIONAL_ID_PATTERN } from '../../../shared/src/sandbox/mapping.ts';
 import type { SandboxCache } from '../../../shared/src/sandbox/cache.ts';
+import { demoParents } from '../../../shared/src/sandbox/demo.ts';
 import { sandboxFacts } from '../../../shared/src/sandbox/facts.ts';
+import { resolveFamilyLinks } from '../../../shared/src/sandbox/family-links.ts';
 import { birthRegistered } from '../../../shared/src/event.ts';
 import { birthServiceRequirements, sandboxChecklist } from '../../../shared/src/sandbox/checklist.ts';
 import type { CivilRecord, Residence } from '../../../shared/src/sandbox/types.ts';
@@ -197,8 +199,8 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
   app.get('/api/registry/records', async (req) => {
     const session = await staff.require(req);
     const { rows } = await db.query(
-      `SELECT birth_event_id AS id, baby_ref, baby_name, baby_sex, born_at, facility_name, status, status_reason,
-              mother_id_verified, certificate_number, revoked_at, received_at
+      `SELECT birth_event_id AS id, baby_ref, baby_name, baby_name_kh, baby_sex, born_at, facility_name, status, status_reason,
+              mother_name, mother_name_kh, mother_id_verified, certificate_number, revoked_at, received_at
        FROM registrations WHERE commune_code=$1
        ORDER BY (status='registered'), received_at DESC LIMIT 200`,
       [session.scope],
@@ -210,20 +212,28 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
   app.get('/api/registry/records/:id', async (req) => {
     const { record } = await ownRecord(req);
     const village = geo.village(record.village_code);
+    const placeVillage = geo.village(record.place_village_code ?? record.village_code);
     await recordAccess(db, [record.birth_event_id], { action: 'Opened the birth record', actor: REGISTRAR, purpose: 'CIVIL_REGISTRATION' });
     return {
       ...record,
       id: record.birth_event_id,
       // The full ID is needed only while checking the record. After approval the server masks it.
       mother_national_id: record.status === 'registered' ? maskId(record.mother_national_id) : record.mother_national_id,
+      mother_national_id_masked: maskId(record.mother_national_id),
+      father_national_id_masked: record.father_national_id ? maskId(record.father_national_id) : null,
+      mother_id_address: record.mother_id_address ?? (record.mother_address ? `${record.mother_address}, Cambodia` : null),
+      father_id_address: record.father_id_address ?? null,
+      province_name: placeVillage?.province_name ?? village?.province_name ?? null,
+      district_name: placeVillage?.district_name ?? village?.district_name ?? null,
+      village_name: placeVillage?.village_name ?? village?.village_name ?? null,
       commune_name: geo.communeName(record.commune_code),
       commune_name_km: geo.communeName(record.commune_code, 'km'),
       mother_address_km: village && [village.village_name_kh || village.village_name,
         village.commune_name_kh || village.commune_name, village.district_name_kh || village.district_name,
         village.province_name_kh || village.province_name].join(', '),
       has_marriage_certificate: (await hasMarriage(record.mother_national_id)) || !!moiFacts(record.mother_national_id)?.marriage,
-      place_of_birth: villageLabel(record.place_village_code, 'en'),
-      place_of_birth_km: villageLabel(record.place_village_code, 'km'),
+      place_of_birth: villageLabel(record.place_village_code ?? record.village_code, 'en'),
+      place_of_birth_km: villageLabel(record.place_village_code ?? record.village_code, 'km'),
       ...(await legalView(db, record)),
       uploads: await uploadList(record.birth_event_id),
       replaced_certificates: (await db.query(
@@ -351,7 +361,10 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
 
     const seq = await db.query("SELECT nextval('certificate_seq') AS n");
     const number = `DEMO-BC-${khDate(issued).slice(0, 4)}-${String(seq.rows[0].n).padStart(5, '0')}`;
-    const qr = encodeCertificate({ no: number, name: record.baby_name, dob: khDate(record.born_at), commune: record.commune_code, issued: khDate(issued) }, deps.certificateKey);
+    const qr = encodeCertificate({
+      no: number, name: record.baby_name, ...(record.baby_name_kh ? { name_kh: record.baby_name_kh } : {}),
+      dob: khDate(record.born_at), commune: record.commune_code, issued: khDate(issued),
+    }, deps.certificateKey);
     const updated = await db.query(
       `UPDATE registrations SET status='registered', status_reason=NULL, certificate_number=$2, qr_payload=$3, registered_at=$4, registered_by=$5,
          paternity_basis=$6, father_name = CASE WHEN $6 = 'not_recorded' THEN NULL ELSE father_name END,
@@ -424,7 +437,8 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
   app.post('/api/registry/records/:id/reissue', async (req) => {
     const { session, record } = await ownRecord(req);
     const input = z.strictObject({
-      baby_name: z.string().trim().min(2).max(60).regex(/^[\p{L}\p{M}' .-]+$/u, 'letters only'),
+      baby_name: z.string().trim().min(2).max(60).regex(/^[\p{L}\p{M}\u200B\u200C\u200D' .-]+$/u, 'letters only'),
+      baby_name_kh: z.string().trim().min(2).max(60).regex(/^[\p{L}\p{M}\u200B\u200C\u200D' .-]+$/u, 'letters only').nullable().optional(),
       baby_sex: z.enum(['F', 'M']),
       date_of_birth: z.iso.date(),
       reason: z.string().trim().min(3).max(200),
@@ -435,7 +449,11 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
     const seq = await db.query("SELECT nextval('certificate_seq') AS n");
     const issued = new Date();
     const number = `DEMO-BC-${khDate(issued).slice(0, 4)}-${String(seq.rows[0].n).padStart(5, '0')}`;
-    const qr = encodeCertificate({ no: number, name: input.baby_name, dob: input.date_of_birth, commune: record.commune_code, issued: khDate(issued) }, deps.certificateKey);
+    const babyNameKh = input.baby_name_kh !== undefined ? input.baby_name_kh : record.baby_name_kh ?? null;
+    const qr = encodeCertificate({
+      no: number, name: input.baby_name, ...(babyNameKh ? { name_kh: babyNameKh } : {}),
+      dob: input.date_of_birth, commune: record.commune_code, issued: khDate(issued),
+    }, deps.certificateKey);
     await db.query(
       `INSERT INTO certificate_history (certificate_number, birth_event_id, issued_at, revoked_at, revoke_reason, correction_reason)
        VALUES ($1,$2,$3,$4,$5,$6)`,
@@ -443,11 +461,11 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
     );
     // Keep the time of birth; only the calendar date (Cambodian time) changes.
     const updated = await db.query(
-      `UPDATE registrations SET baby_name=$2, baby_sex=$3,
-         born_at = (($4::date + (born_at AT TIME ZONE 'Asia/Phnom_Penh')::time) AT TIME ZONE 'Asia/Phnom_Penh'),
-         certificate_number=$5, qr_payload=$6, registered_at=$7, registered_by=$8, revoked_at=NULL, revoke_reason=NULL
+      `UPDATE registrations SET baby_name=$2, baby_name_kh=$3, baby_sex=$4,
+         born_at = (($5::date + (born_at AT TIME ZONE 'Asia/Phnom_Penh')::time) AT TIME ZONE 'Asia/Phnom_Penh'),
+         certificate_number=$6, qr_payload=$7, registered_at=$8, registered_by=$9, revoked_at=NULL, revoke_reason=NULL
        WHERE birth_event_id=$1 AND revoked_at IS NOT NULL RETURNING *`,
-      [record.birth_event_id, input.baby_name, input.baby_sex, input.date_of_birth, number, qr, issued.toISOString(), session.subject],
+      [record.birth_event_id, input.baby_name, babyNameKh, input.baby_sex, input.date_of_birth, number, qr, issued.toISOString(), session.subject],
     );
     if (!updated.rows[0]) throw new HttpError(409, 'the certificate was already reissued');
     await recordAccess(db, [record.birth_event_id], { action: 'Corrected the record and issued a new certificate', actor: REGISTRAR, purpose: 'CIVIL_REGISTRATION' });
@@ -461,39 +479,82 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
     return { nsaf_notified: await notifyNsaf(record, `registry:${session.subject}`) };
   });
 
-  // ───────────────────────── Death registration ─────────────────────────
-  app.get('/api/registry/deaths', async (req) => {
-    const session = await staff.require(req);
-    const { rows } = await db.query('SELECT * FROM deaths WHERE commune_code=$1 ORDER BY received_at DESC LIMIT 100', [session.scope]);
-    return { items: rows.map(({ deceased_national_id, ...d }) => ({ ...d, id: d.death_event_id, id_masked: maskId(deceased_national_id) })) };
-  });
-
-  app.post('/api/registry/deaths/:id/approve', async (req) => {
-    const session = await staff.require(req);
-    const { id } = uuidParam.parse(req.params);
-    const { rows } = await db.query('SELECT * FROM deaths WHERE death_event_id=$1', [id]);
-    const death = rows[0];
-    if (!death) throw new HttpError(404, 'no such record');
-    if (death.commune_code !== session.scope) throw new HttpError(403, 'this record belongs to another commune');
-    // Approving twice must not tell NSAF and IDPoor twice. A failed notification is resent, nothing else.
-    if (death.status === 'registered' && death.nsaf_notified && death.idpoor_notified) throw new HttpError(409, 'already registered');
-    const today = khDate(Date.now());
-    const userId = `registry:${session.subject}`;
-    await db.query("UPDATE deaths SET status='registered', registered_on=coalesce(registered_on,$2) WHERE death_event_id=$1", [id, today]);
-
-    // NSAF only learns which benefit cases to stop — not who died or why. IDPoor only needs the ID.
-    const linked = await db.query('SELECT birth_event_id FROM registrations WHERE mother_national_id=$1', [death.deceased_national_id]);
-    const nsaf = linked.rows.length
-      ? await call('nsaf/death-registered', { birth_event_ids: linked.rows.map((r) => r.birth_event_id), registered_on: today }, { purpose: 'BENEFIT_STOP', userId })
-      : null;
-    const idpoor = await call('idpoor/death-registered', { national_id: death.deceased_national_id, registered_on: today }, { purpose: 'HOUSEHOLD_UPDATE', userId });
-    await db.query('UPDATE deaths SET nsaf_notified=$2, idpoor_notified=$3 WHERE death_event_id=$1', [id, nsaf ? nsaf.ok : true, idpoor.ok]);
-    return { nsaf_notified: nsaf ? nsaf.ok : true, payments_stopped: nsaf?.data?.stopped ?? 0, idpoor_notified: idpoor.ok };
-  });
-
-  // ───────────────────────── Parent (mock CamDigiKey) ─────────────────────────
+  // ───────────────────────── Parent (CamDigiKey + OTP) ─────────────────────────
   const parents = sessionKit(db, { kind: 'parent', path: '/api/registry' });
   const otpPerId = rateLimiter(10);
+  const parentIdRegex = NATIONAL_ID_PATTERN;
+
+  const parentKhName = (nationalId: string): string | null => {
+    const sb = deps.sandbox;
+    if (!sb?.active()) return null;
+    const doc = sb.nationalIdDocument(nationalId);
+    return (doc && sb.personById(doc.person_id)?.full_name_kh) ?? null;
+  };
+
+  app.post('/api/registry/parent/camdigikey/start', { preHandler: limit(30) }, async () => {
+    const challenge_id = randomUUID();
+    const expires_at = new Date(Date.now() + 5 * 60_000).toISOString();
+    await db.query("DELETE FROM camdigikey_challenges WHERE expires_at < now()");
+    await db.query("INSERT INTO camdigikey_challenges (challenge_id, expires_at) VALUES ($1, now() + interval '5 minutes')", [challenge_id]);
+    return {
+      challenge_id,
+      qr_payload: `camdigikey://auth?session=${challenge_id}&app=born-registered&v=1`,
+      expires_at,
+    };
+  });
+
+  app.post('/api/registry/parent/camdigikey/approve', { preHandler: limit(30) }, async (req, reply) => {
+    if (!demoMode()) throw new HttpError(404, 'demo mode is off');
+    const input = z.strictObject({
+      challenge_id: z.uuid(),
+      national_id: z.string().trim().toUpperCase().regex(parentIdRegex, 'national ID: 9 to 12 digits, or a sandbox number like DOC-0184'),
+    }).parse(req.body);
+    const consumed = await db.query(
+      'DELETE FROM camdigikey_challenges WHERE challenge_id=$1 AND expires_at > now() RETURNING challenge_id',
+      [input.challenge_id],
+    );
+    if (!consumed.rows[0]) throw new HttpError(401, 'QR code expired — refresh and try again');
+    const check = await call('national-id/identity/verify', { national_id: input.national_id }, { purpose: 'PARENT_SIGN_IN' });
+    if (!check.ok) throw new HttpError(502, 'sign-in is temporarily unavailable');
+    if (!check.data.valid) throw new HttpError(401, 'we could not sign you in with this ID');
+    const session = await parents.create(reply, {
+      subject: input.national_id,
+      role: 'parent',
+      scope: 'own-children',
+      display_name: check.data.full_name,
+      scope_label: 'My children',
+    });
+    return {
+      display_name: session.display_name,
+      display_name_kh: check.data.full_name_kh ?? parentKhName(input.national_id),
+      national_id: input.national_id,
+      csrf: session.csrf,
+    };
+  });
+
+  app.get('/api/registry/parent/demo-accounts', async () => {
+    if (!demoMode()) throw new HttpError(404, 'demo mode is off');
+    const sb = deps.sandbox;
+    const active = !!sb?.active();
+    const items = active ? demoParents(sb!.data(), khDate(Date.now())) : [
+      { person_id: 'LOCAL-1', national_id: 'DOC-0184', full_name: 'TEP Socheata', full_name_kh: 'ទេព សុជាតា', role: 'mother', married: true, idpoor: 'eligible', document_status: 'VALID', scenario: 'married_idpoor', data_source: 'local' },
+      { person_id: 'LOCAL-2', national_id: 'DOC-0187', full_name: 'LY Socheata', full_name_kh: 'លី សុជាតា', role: 'mother', married: true, idpoor: 'none', document_status: 'VALID', scenario: 'married_couple_mother', data_source: 'local' },
+      { person_id: 'LOCAL-3', national_id: 'DOC-0186', full_name: 'CHAN Vichet', full_name_kh: 'ចាន់ វិចិត្រ', role: 'father', married: true, idpoor: 'none', document_status: 'VALID', scenario: 'married_couple_father', data_source: 'local' },
+      { person_id: 'LOCAL-4', national_id: 'DOC-0194', full_name: 'PICH Socheata', full_name_kh: 'ពេជ្រ សុជាតា', role: 'mother', married: false, idpoor: 'eligible', document_status: 'VALID', scenario: 'unmarried_idpoor', data_source: 'local' },
+      { person_id: 'LOCAL-5', national_id: 'DOC-0002', full_name: 'KEO Sophea', full_name_kh: 'កែវ សុភា', role: 'mother', married: false, idpoor: 'not_eligible', document_status: 'VALID', scenario: 'not_idpoor', data_source: 'local' },
+    ];
+    return {
+      data_source: active ? 'sandbox' : 'local',
+      offline: !!sb?.status().requested && !active,
+      items,
+      local_workflows: [
+        { national_id: 'DOC-1009', full_name: 'Pich Sovanna', full_name_kh: 'ពេជ្រ សុវណ្ណា', scenario: 'registered' },
+        { national_id: 'DOC-1014', full_name: 'Mao Sreyleak', full_name_kh: 'ម៉ៅ ស្រីលក្ខណ៍', scenario: 'unnamed' },
+        { national_id: 'DOC-1016', full_name: 'Ung Theary', full_name_kh: 'អ៊ឹង ធារី', scenario: 'twins' },
+        { national_id: 'DOC-1023', full_name: 'Oeun Sreypich', full_name_kh: 'អឿន ស្រីពេជ្រ', scenario: 'paper' },
+      ],
+    };
+  });
 
   app.post('/api/registry/parent/start', { preHandler: limit(20) }, async (req) => {
     const { national_id } = z.strictObject({ national_id: z.string().trim().toUpperCase().regex(NATIONAL_ID_PATTERN, 'national ID: 9 to 12 digits, or a sandbox number like DOC-0184') }).parse(req.body);
@@ -522,12 +583,12 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
     if (!c || c.attempts > 5 || c.otp_hash !== sha256(`${c.challenge_id}:${input.otp}`)) throw new HttpError(401, 'wrong or expired code');
     await db.query('DELETE FROM parent_challenges WHERE challenge_id=$1', [input.challenge_id]);
     const session = await parents.create(reply, { subject: c.national_id, role: 'parent', scope: 'own-children', display_name: c.full_name, scope_label: 'My children' });
-    return { display_name: session.display_name, csrf: session.csrf };
+    return { display_name: session.display_name, display_name_kh: parentKhName(c.national_id), national_id: c.national_id, csrf: session.csrf };
   });
 
   app.get('/api/registry/parent/me', async (req) => {
     const s = await parents.require(req, 'parent');
-    return { display_name: s.display_name, csrf: s.csrf };
+    return { display_name: s.display_name, display_name_kh: parentKhName(s.subject), national_id: s.subject, csrf: s.csrf };
   });
   app.post('/api/registry/parent/logout', async (req, reply) => {
     await parents.require(req, 'parent');
@@ -535,43 +596,114 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
     return { ok: true };
   });
 
+  app.get('/api/registry/parent/profile', async (req) => {
+    const session = await parents.require(req, 'parent');
+    const sb = deps.sandbox;
+    const today = khDate(Date.now());
+    const [verifyRes, localRegRes] = await Promise.all([
+      call('national-id/identity/verify', { national_id: session.subject }, { purpose: 'PARENT_SELF_SERVICE', userId: 'parent' }),
+      db.query(
+        `SELECT mother_national_id, mother_name, mother_name_kh, mother_dob, mother_address,
+                father_national_id, father_name, father_name_kh, father_dob,
+                parents_married, commune_code
+         FROM registrations WHERE mother_national_id=$1 OR father_national_id=$1
+         ORDER BY received_at DESC LIMIT 1`,
+        [session.subject],
+      ),
+    ]);
+    const familyLinks = sb?.active()
+      ? resolveFamilyLinks(sb.data(), session.subject, today)
+      : { data_source: 'local' as const, self: null, marriage: null, unregistered_spouse: null, household: null, sandbox_children: [] };
+    const idData = verifyRes.ok ? verifyRes.data : {};
+    const localRow = localRegRes.rows[0];
+    const isFather = localRow && localRow.father_national_id === session.subject;
+    const identity_card = familyLinks.self ?? {
+      person_id: idData.person_id ?? null,
+      national_id: session.subject,
+      national_id_masked: maskId(session.subject),
+      full_name: idData.full_name ?? session.display_name,
+      full_name_kh: idData.full_name_kh ?? (isFather ? localRow?.father_name_kh : localRow?.mother_name_kh) ?? null,
+      dob: idData.dob ?? (isFather ? (localRow?.father_dob ? khDate(localRow.father_dob) : null) : (localRow?.mother_dob ? khDate(localRow.mother_dob) : null)),
+      gender: (idData.gender as 'F' | 'M' | 'UNSPECIFIED') ?? (isFather ? 'M' : 'F'),
+      document_status: idData.document_status ?? 'VALID',
+      issued_date: idData.issued_date ?? '2025-06-01',
+      expired_date: idData.expired_date ?? '2035-06-01',
+      area_name: localRow ? geo.communeName(localRow.commune_code) : null,
+      area_name_kh: localRow ? geo.communeName(localRow.commune_code, 'km') : null,
+    };
+    return {
+      data_source: familyLinks.data_source,
+      identity_card,
+      family_links: familyLinks,
+    };
+  });
+
   async function ownChild(req: FastifyRequest) {
     const session = await parents.require(req, 'parent');
     const { id } = uuidParam.parse(req.params);
     const { rows } = await db.query('SELECT * FROM registrations WHERE birth_event_id=$1', [id]);
-    if (!rows[0] || rows[0].mother_national_id !== session.subject) throw new HttpError(403, 'you can only see your own child');
+    if (!rows[0] || (rows[0].mother_national_id !== session.subject && rows[0].father_national_id !== session.subject)) {
+      throw new HttpError(403, 'you can only see your own child');
+    }
     return { session, record: rows[0] };
   }
 
   app.get('/api/registry/parent/children', async (req) => {
     const session = await parents.require(req, 'parent');
-    const { rows } = await db.query('SELECT * FROM registrations WHERE mother_national_id=$1 ORDER BY born_at DESC, baby_ref', [session.subject]);
+    const { rows } = await db.query(
+      'SELECT * FROM registrations WHERE mother_national_id=$1 OR father_national_id=$1 ORDER BY born_at DESC, baby_ref',
+      [session.subject],
+    );
     const legal = await Promise.all(rows.map((r) => legalView(db, r)));
     const uploads = await Promise.all(rows.map((r) => uploadList(r.birth_event_id)));
     return {
-      items: rows.map((r, i) => ({
-        registration_type: legal[i].registration_type,
-        checklist: legal[i].checklist,
-        uploads: uploads[i],
-        tracking_number: r.tracking_number,
-        id: r.birth_event_id,
-        baby_ref: r.baby_ref,
-        baby_name: r.baby_name,
-        baby_sex: r.baby_sex,
-        date_of_birth: khDate(r.born_at),
-        commune_name: geo.communeName(r.commune_code),
-        commune_name_km: geo.communeName(r.commune_code, 'km'),
-        facility_name: r.facility_name,
-        mother_name: r.mother_name,
-        father_name: r.father_name,
-        status: r.status,
-        status_reason: r.status_reason,
-        uic: r.uic,
-        child_nationality: r.child_nationality,
-        certificate: r.status === 'registered'
-          ? { number: r.certificate_number, issued_on: khDate(r.registered_at), qr: r.qr_payload, revoked: !!r.revoked_at }
-          : null,
-      })),
+      items: rows.map((r, i) => {
+        const resVillage = geo.village(r.village_code);
+        const placeVillage = geo.village(r.place_village_code ?? r.village_code);
+        return {
+          registration_type: legal[i].registration_type,
+          checklist: legal[i].checklist,
+          uploads: uploads[i],
+          tracking_number: r.tracking_number,
+          id: r.birth_event_id,
+          baby_ref: r.baby_ref,
+          baby_name: r.baby_name,
+          baby_name_kh: r.baby_name_kh ?? null,
+          baby_sex: r.baby_sex,
+          date_of_birth: khDate(r.born_at),
+          province_name: placeVillage?.province_name ?? resVillage?.province_name ?? null,
+          district_name: placeVillage?.district_name ?? resVillage?.district_name ?? null,
+          village_name: placeVillage?.village_name ?? resVillage?.village_name ?? null,
+          commune_name: geo.communeName(r.commune_code),
+          commune_name_km: geo.communeName(r.commune_code, 'km'),
+          place_of_birth: villageLabel(r.place_village_code ?? r.village_code, 'en') ?? r.facility_name ?? null,
+          place_of_birth_km: villageLabel(r.place_village_code ?? r.village_code, 'km'),
+          facility_name: r.facility_name,
+          mother_name: r.mother_name,
+          mother_name_kh: r.mother_name_kh ?? null,
+          mother_dob: r.mother_dob ? khDate(r.mother_dob) : null,
+          mother_nationality: r.mother_nationality ?? null,
+          mother_national_id_masked: maskId(r.mother_national_id),
+          mother_id_address: r.mother_id_address ?? (r.mother_address ? `${r.mother_address}, Cambodia` : null),
+          mother_place_of_birth: r.mother_place_of_birth ?? null,
+          father_name: r.father_name,
+          father_name_kh: r.father_name_kh ?? null,
+          father_dob: r.father_dob ? khDate(r.father_dob) : null,
+          father_nationality: r.father_nationality ?? null,
+          father_place_of_birth: r.father_place_of_birth ?? null,
+          father_national_id_masked: r.father_national_id ? maskId(r.father_national_id) : null,
+          father_id_address: r.father_id_address ?? null,
+          parents_married: r.parents_married ?? null,
+          paternity_basis: r.paternity_basis ?? null,
+          status: r.status,
+          status_reason: r.status_reason,
+          uic: r.uic,
+          child_nationality: r.child_nationality,
+          certificate: r.status === 'registered'
+            ? { number: r.certificate_number, issued_on: khDate(r.registered_at), qr: r.qr_payload, revoked: !!r.revoked_at }
+            : null,
+        };
+      }),
     };
   });
 
@@ -592,17 +724,28 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
     const id = record.birth_event_id;
     const agencies = ['hospital', 'national-id', 'idpoor', 'nsaf'];
     const results = await Promise.all(agencies.map((a) => call(`${a}/access-log/query`, { birth_event_id: id }, { purpose: 'PARENT_SELF_SERVICE', userId: 'parent' })));
-    const items = [...(await readAccessLog(db, id)), ...results.flatMap((r) => (r.ok ? r.data.items : []))]
+    const sorted = [...(await readAccessLog(db, id)), ...results.flatMap((r) => (r.ok ? r.data.items : []))]
       .map((i: any) => ({ ...i, accessed_at: new Date(i.accessed_at).toISOString() }))
       .sort((a, b) => b.accessed_at.localeCompare(a.accessed_at));
-    return { items, unavailable: agencies.filter((_, i) => !results[i].ok) };
+    // Collapse identical (actor, action, purpose) repeats while preserving newest timestamp and occurrence count.
+    const grouped = new Map<string, { action: string; actor: string; purpose: string; accessed_at: string; count: number }>();
+    for (const item of sorted) {
+      const key = `${item.actor}\0${item.action}\0${item.purpose}`;
+      const existing = grouped.get(key);
+      if (existing) existing.count += 1;
+      else grouped.set(key, { action: item.action, actor: item.actor, purpose: item.purpose, accessed_at: item.accessed_at, count: 1 });
+    }
+    return { items: [...grouped.values()], unavailable: agencies.filter((_, i) => !results[i].ok) };
   });
 
   app.post('/api/registry/parent/children/:id/name', async (req) => {
     const { record } = await ownChild(req);
-    const { name } = z.strictObject({ name: z.string().trim().min(2).max(60).regex(/^[\p{L}\p{M}' .-]+$/u, 'letters only') }).parse(req.body);
+    const { name, name_kh } = z.strictObject({
+      name: z.string().trim().min(2).max(60).regex(/^[\p{L}\p{M}\u200B\u200C\u200D' .-]+$/u, 'letters only'),
+      name_kh: z.string().trim().min(2).max(60).regex(/^[\p{L}\p{M}\u200B\u200C\u200D' .-]+$/u, 'letters only').nullable().optional(),
+    }).parse(req.body);
     if (record.baby_name) throw new HttpError(409, 'the name is already recorded — ask the commune office to correct it');
-    await db.query('UPDATE registrations SET baby_name=$2 WHERE birth_event_id=$1', [record.birth_event_id, name]);
+    await db.query('UPDATE registrations SET baby_name=$2, baby_name_kh=$3 WHERE birth_event_id=$1', [record.birth_event_id, name, name_kh ?? null]);
     await refreshStatus(db, record.birth_event_id);
     return { ok: true };
   });
@@ -643,7 +786,7 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
     const localized = (req.query as { localized?: string }).localized === '1';
     return {
       valid: true, baby_name: cert.name, date_of_birth: cert.dob, issuing_commune: geo.communeName(cert.commune),
-      ...(localized ? { issuing_commune_km: geo.communeName(cert.commune, 'km') } : {}),
+      ...(localized ? { baby_name_kh: cert.name_kh ?? null, issuing_commune_km: geo.communeName(cert.commune, 'km') } : {}),
     };
   });
 

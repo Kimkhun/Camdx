@@ -20,7 +20,7 @@ on her phone to see the certificate, the benefit status and who used her child's
 |---|---|---|---|---|
 | `web` | The portals | 8080 → laptop 8088 | none | React app, forwards `/api/*` |
 | `gateway` | CamDX / X-Road | 4000 | `gateway_db` | policy, audit log, console login |
-| `hospital` | MoH hospital system | 4001 | `hospital_db` | births, deaths, delivery status, nurses |
+| `hospital` | MoH hospital system | 4001 | `hospital_db` | births, delivery status, nurses |
 | `registry` | MoI commune civil registry | 4002 | `registry_db` | registrations, certificates, marriage records, registrars, parent sign-in |
 | `national-id` | MoI identity | 4003 | `national_id_db` | citizens (ID, name, birth date) |
 | `idpoor` | MoP IDPoor | 4004 | `idpoor_db` | household category, babies added to households |
@@ -103,8 +103,7 @@ The NSAF officer presses **Confirm enrolment and pay**. NSAF first asks the regi
 only that status), then records the demo payment. It cannot pay before registration.
 
 ### 4.8 The parent
-Signs in on the mock CamDigiKey screen: ID checked with `national-id`, 6-digit code shown on screen (demo mode),
-valid 5 minutes, 5 tries. Sees only children whose mother ID matches the session:
+Signs in on the mock CamDigiKey screen (QR challenge with one-tap Demo Quick Sign-In bypass against `national-id` or OTP; 5-minute TTL, 5 tries). Both mothers and linked fathers (`mother_national_id` or `father_national_id`) can view shared children, bilingual certificates, digital National ID & Marriage Certificate cards, and family links from the CamDX sandbox:
 
 - the certificate and QR,
 - Family Package status (asked from NSAF through the exchange),
@@ -116,9 +115,7 @@ been revoked. The answer is *invalid*, or *valid* with name, birth date and comm
 
 ## 5. Other flows
 
-**Death.** The hospital records a death including the cause. The registry receives who and when, **not why**.
-After the commune approves, NSAF is told only which benefit cases to stop, and IDPoor only the ID to update.
-Approving the same death twice is refused, so agencies are never told twice.
+**Parent & family linking.** When a mother's National ID is verified in the hospital form, `/api/hospital/parent-links` checks the CamDX sandbox for active `MARRIAGE` records and household members so father details (`father_national_id`, `father_name`, `father_name_kh`) can be linked automatically, granting the father access to the child's Parents Portal view as well.
 
 **Statistics.** `/dashboard` shows births, registered within 30 days, late and pending per commune. Counts below
 3 are hidden, and a second figure with them so subtraction cannot recover it.

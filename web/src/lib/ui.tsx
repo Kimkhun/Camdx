@@ -4,6 +4,8 @@ export { Checkbox, DatePicker, DateTimePicker, Select } from './ui/controls.tsx'
 export type { SelectOption } from './ui/controls.tsx';
 export { DocChecklist } from './ui/checklist.tsx';
 export type { ChecklistRow, DocStatus } from './ui/checklist.tsx';
+export { BirthCertificateCard, MarriageCertificateCard, NationalIdCard } from './ui/documents.tsx';
+export type { BirthCertificateCardProps, MarriageCertificateCardProps, NationalIdCardProps } from './ui/documents.tsx';
 export { cx } from './ui/cx.ts';
 export { scrollToTopInstant, useAction, useDemo, usePoll, useScrollToTopOnChange } from './ui/hooks.ts';
 export { AgencyCrest, ArchitectureCrest, FeatureGlyph, FlagEn, FlagKm, Icon } from './ui/icons.tsx';

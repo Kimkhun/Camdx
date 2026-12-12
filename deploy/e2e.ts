@@ -59,6 +59,16 @@ const parentLogin = async (nationalId: string) => {
   return c;
 };
 
+const camdigikeyLogin = async (nationalId: string) => {
+  const c = new Client();
+  const start = await c.post('/api/registry/parent/camdigikey/start');
+  if (start.status !== 200 || !start.data.challenge_id) throw new Error(`CamDigiKey start failed: ${start.status}`);
+  const done = await c.post('/api/registry/parent/camdigikey/approve', { challenge_id: start.data.challenge_id, national_id: nationalId });
+  if (done.status !== 200) throw new Error(`CamDigiKey approve failed: ${done.status} ${done.text}`);
+  c.csrf = done.data.csrf;
+  return { client: c, auth: done.data };
+};
+
 // ───────── setup ─────────
 const admin = await new Client().login('/api/gateway', 'admin.exchange');
 const reset = await admin.post('/api/gateway/demo/reset');
@@ -95,8 +105,8 @@ if (demoMothers.data.data_source === 'sandbox') {
 
 const villages = (await nurse.get('/api/hospital/villages')).data.villages;
 const submission = {
-  submission_id: randomUUID(), mother_national_id: 'DOC-0184', mother_first_name: 'Socheata', mother_last_name: 'TEP', mother_dob: '1984-06-27', baby_sex: 'M',
-  born_at: new Date(Date.now() - 600_000).toISOString(), weight_grams: 3200, baby_name: 'TEP Dara', father_name: 'MEAS Sopheak',
+  submission_id: randomUUID(), mother_national_id: 'DOC-0184', mother_first_name: 'Socheata', mother_last_name: 'TEP', mother_name_kh: 'ទេព សុជាតា', mother_dob: '1984-06-27', baby_sex: 'M',
+  born_at: new Date(Date.now() - 600_000).toISOString(), weight_grams: 3200, baby_name: 'TEP Dara', baby_name_kh: 'ទេព ដារ៉ា', father_name: 'MEAS Sopheak', father_name_kh: 'មាស សុភ័ក្ត្រ',
   village_code: villages[0].code, consent_given: true,
   // Prakas 4772 Praka 4 notice fields
   place_of_birth_type: 'facility', attendant_type: 'midwife', birth_type: 'twin', mother_phone: '000 000 001', father_phone: '000 000 002',
@@ -204,6 +214,8 @@ const qr = child.certificate.qr;
 const valid = await new Client().post('/api/registry/public/verify', { qr });
 check('genuine QR is valid', valid.data.valid === true && valid.data.baby_name === 'TEP Dara', valid.data);
 check('verifier reveals only 4 fields', Object.keys(valid.data).sort().join() === 'baby_name,date_of_birth,issuing_commune,valid', Object.keys(valid.data));
+const localizedVerify = await new Client().post('/api/registry/public/verify?localized=1', { qr });
+check('localized verifier includes Khmer name', localizedVerify.data.valid === true && localizedVerify.data.baby_name_kh === 'ទេព ដារ៉ា', localizedVerify.data);
 const middle = qr.indexOf('.') + 10;
 const edited = qr.slice(0, middle) + (qr[middle] === 'A' ? 'B' : 'A') + qr.slice(middle + 1);
 check('edited QR is invalid', (await new Client().post('/api/registry/public/verify', { qr: edited })).data.valid === false);
@@ -328,14 +340,64 @@ if (demoMothers.data.data_source === 'sandbox') {
   check('D: every row says where it came from and when', sc.data.rows.every((r: any) => r.evidence.every((e: any) => e.source && e.checked_at)), sc.data.rows);
 }
 
-section('Death notification');
-const death = await nurse.post('/api/hospital/deaths', { deceased_national_id: 'DOC-1010', deceased_name: 'Kong Sreypov', died_on: new Date().toISOString().slice(0, 10), village_code: villages[0].code, cause: 'SECRET-CAUSE' });
-check('sent to the registry', death.data.delivered, death.data);
-const deaths = await registrar.get('/api/registry/deaths');
-check('cause of death never left the hospital', !deaths.text.includes('SECRET-CAUSE'));
-const approved = await registrar.post(`/api/registry/deaths/${death.data.id}/approve`);
-check('NSAF payments stopped and IDPoor updated', approved.data.payments_stopped === 1 && approved.data.idpoor_notified, approved.data);
-check('approving the same death twice is refused', (await registrar.post(`/api/registry/deaths/${death.data.id}/approve`)).status === 409);
+section('CamDigiKey & dual-parent family linking');
+const demoParentsRes = await new Client().get('/api/registry/parent/demo-accounts');
+check('demo parent accounts include linked mother and father',
+  demoParentsRes.status === 200 &&
+  demoParentsRes.data.items?.some((a: any) => a.national_id === 'DOC-0187' && a.role === 'mother') &&
+  demoParentsRes.data.items?.some((a: any) => a.national_id === 'DOC-0186' && a.role === 'father'),
+  demoParentsRes.data);
+const { client: fatherClient, auth: fatherAuth } = await camdigikeyLogin('DOC-0186');
+check('father signs in via CamDigiKey QR demo bypass with Khmer name',
+  fatherAuth.national_id === 'DOC-0186' && Boolean(fatherAuth.display_name_kh),
+  fatherAuth);
+const fatherProfile = await fatherClient.get('/api/registry/parent/profile');
+check('parent profile returns National ID details, Khmer name, and family links',
+  fatherProfile.status === 200 &&
+  Boolean(fatherProfile.data.identity_card?.full_name_kh) &&
+  'family_links' in fatherProfile.data,
+  fatherProfile.data);
+const hospitalLinks = await nurse.post('/api/hospital/parent-links', { mother_national_id: 'DOC-0187', father_national_id: 'DOC-0186' });
+check('hospital parent-links returns mother and father National ID addresses',
+  hospitalLinks.status === 200 && Boolean(hospitalLinks.data.mother_address) && Boolean(hospitalLinks.data.father_address),
+  hospitalLinks.data);
+const lyDemo = demoMothers.data.mothers?.find((m: any) => m.national_id === 'DOC-0187');
+const sharedBirth = await nurse.post('/api/hospital/births', {
+  ...submission,
+  submission_id: randomUUID(),
+  birth_type: 'single',
+  mother_national_id: 'DOC-0187',
+  mother_first_name: lyDemo?.first_name ?? 'Socheata',
+  mother_last_name: lyDemo?.last_name ?? 'LY',
+  mother_name_kh: lyDemo?.full_name_kh ?? 'លី សុជាតា',
+  mother_dob: lyDemo?.dob ?? '1990-05-08',
+  mother_id_address: hospitalLinks.data.mother_address ?? 'Phnom Penh, Cambodia',
+  father_national_id: 'DOC-0186',
+  father_name: 'CHAN Vichet',
+  father_name_kh: 'ចាន់ វិចិត្រ',
+  father_id_address: hospitalLinks.data.father_address ?? 'Phnom Penh, Cambodia',
+  baby_name: 'CHAN Rithy',
+  baby_name_kh: 'ចាន់ រិទ្ធី',
+});
+check('hospital accepts linked father national_id, Khmer names, and parent ID addresses',
+  sharedBirth.status === 200 &&
+  sharedBirth.data.deliveries?.[0]?.status === 'delivered' &&
+  sharedBirth.data.fields_sent?.registry?.includes('mother_id_address') &&
+  sharedBirth.data.fields_sent?.registry?.includes('father_id_address'),
+  sharedBirth.data);
+const regRecord = await registrar.get(`/api/registry/records/${sharedBirth.data.id}`);
+check('registry stores mother and father National ID addresses and structured admin divisions',
+  regRecord.status === 200 && Boolean(regRecord.data.mother_id_address) && Boolean(regRecord.data.father_id_address) && Boolean(regRecord.data.province_name),
+  regRecord.data);
+const fatherChildren = await fatherClient.get('/api/registry/parent/children');
+check('linked father sees shared child and parent ID addresses in Parent Portal immediately',
+  fatherChildren.data.items?.some((c: any) =>
+    c.id === sharedBirth.data.id &&
+    c.baby_name_kh === 'ចាន់ រិទ្ធី' &&
+    Boolean(c.mother_id_address) &&
+    Boolean(c.father_id_address),
+  ),
+  fatherChildren.data.items);
 
 section('Statistics');
 const stats = await new Client().get('/api/registry/public/statistics');

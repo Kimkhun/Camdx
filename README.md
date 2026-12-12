@@ -94,7 +94,7 @@ With `DEMO_MODE=true` (as in `.env.example`) the sign-in pages open with the acc
 | Registrar | `/commune` | `registrar.a`, `registrar.b`, `registrar.c` |
 | NSAF | `/nsaf` | `officer.nsaf` |
 | Exchange console | `/exchange` | `admin.exchange` |
-| Parent (mock CamDigiKey) | `/parent` | national ID `DOC-0184` (TEP Socheata); the code is shown on screen |
+| Parent (mock CamDigiKey QR + demo bypass) | `/parent` | `DOC-0187` (LY Socheata / លី សុជាតា), `DOC-0186` (CHAN Vichet / ចាន់ វិចិត្រ), `DOC-0184` (TEP Socheata / ទេព សុជាតា), or OTP |
 | Public verifier | `/verify` | none |
 | Statistics | `/dashboard` | none |
 
@@ -143,7 +143,6 @@ npm run e2e       # against the running stack: the whole demo plus isolation che
 | Adding a baby to an IDPoor household | Simulated by us (the sandbox is read-only), checked against live sandbox coverage |
 | NSAF eligibility decision and payments | Simulated by us, eligibility from live sandbox coverage |
 | Exchange gateway (signatures, policy, audit) | Simulated by us |
-| Death registration | **Fully mock**: the sandbox has no death records (civil records are BIRTH and MARRIAGE only) |
 | Immunization | Out of scope |
 
 With `DATA_SOURCE=local`, or if the sandbox is down, the same five demo mothers come from our own seed.
@@ -167,8 +166,7 @@ Start with the [system report](docs/system-report.md) to understand how everythi
 - Reads: the organizer's CamDX sandbox (MOI, MOH, MOP, MOSVY), read-only and fictional. Everything we write is our own mock (see below).
 - No connection to the real CamDX, CamDigiKey, IDPoor or NSAF.
 - No TLS, file-based keys, single gateway instance (see [security.md](docs/security.md#8-known-limitations-say-these-before-a-judge-does)).
-- Eligibility rules are illustrative. Immunization is out of scope.
-- Death notification covers adults with a national ID, from hospitals only.
+- Eligibility rules are illustrative. Immunization and death registration are out of scope.
 - A real rollout needs data-sharing agreements between Health, Interior, Planning and NSAF, and a legal basis for electronic birth notification.
 
 ## Team
@@ -182,5 +180,4 @@ Start with the [system report](docs/system-report.md) to understand how everythi
 
 ## Next steps
 
-Pilot in one province · health-centre and midwife app for births outside hospitals · village-chief notification for
-deaths at home · real X-Road Security Servers · CamDigiKey · anchoring the audit hash externally (for example on CamDL).
+Pilot in one province · health-centre and midwife app for births outside hospitals · real X-Road Security Servers · CamDigiKey · anchoring the audit hash externally (for example on CamDL).

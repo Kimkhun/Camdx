@@ -87,8 +87,6 @@ stateDiagram-v2
   [*] --> ReadyForPayment: registered birth, eligible
   [*] --> NotEligible: registered birth, not eligible
   ReadyForPayment --> Paid: officer confirms with the registry
-  ReadyForPayment --> Stopped: death registered
-  Paid --> Stopped: death registered
 ```
 
 ## Decisions and why

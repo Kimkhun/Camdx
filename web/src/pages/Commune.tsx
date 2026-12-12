@@ -6,6 +6,7 @@ import type { TranslationKey } from '../lib/i18n/index.tsx';
 import {
   AgencyShell,
   Alert,
+  BirthCertificateCard,
   Button,
   Card,
   Checkbox,
@@ -17,9 +18,9 @@ import {
   Icon,
   LegalBasis,
   Pill,
-  Qr,
-  Select,
   SandboxTag,
+  SegmentedControl,
+  Select,
   cx,
   useAction,
   usePoll,
@@ -28,7 +29,7 @@ import type { ChecklistRow, StaffSession, Tone } from '../lib/ui.tsx';
 import { LEGAL } from '../lib/legal.ts';
 import { SandboxChecks } from './SandboxChecks.tsx';
 
-type CommuneTab = 'births' | 'deaths';
+type DetailTab = 'overview' | 'notice';
 
 const STATUS_META: Record<string, [Tone, TranslationKey]> = {
   new: ['blue', 'commune.statusNew'],
@@ -38,13 +39,30 @@ const STATUS_META: Record<string, [Tone, TranslationKey]> = {
 };
 
 const REASON_KEYS: Record<'documents' | 'revoke', TranslationKey[]> = {
-  documents: ['commune.docReason1', 'commune.docReason2', 'commune.docReason3'],
+  documents: ['commune.docReason1', 'commune.docReason2', 'commune.docReason3', 'commune.docReason4'],
   revoke: ['commune.revokeReason1', 'commune.revokeReason2'],
 };
 
+const splitName = (full: string | null | undefined) => {
+  const parts = (full ?? '').trim().split(/\s+/).filter(Boolean);
+  return { last: parts[0] ?? '', first: parts.slice(1).join(' ') };
+};
+
 const NATIONALITY = ['khmer', 'undetermined'] as const;
-type RecordFields = { mother_nationality: string; father_nationality: string; father_dob: string; mother_place_of_birth: string; father_place_of_birth: string };
-const emptyRecord = (): RecordFields => ({ mother_nationality: '', father_nationality: '', father_dob: '', mother_place_of_birth: '', father_place_of_birth: '' });
+type RecordFields = {
+  mother_nationality: string;
+  father_nationality: string;
+  father_dob: string;
+  mother_place_of_birth: string;
+  father_place_of_birth: string;
+};
+const emptyRecord = (): RecordFields => ({
+  mother_nationality: '',
+  father_nationality: '',
+  father_dob: '',
+  mother_place_of_birth: '',
+  father_place_of_birth: '',
+});
 
 const khDay = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Phnom_Penh' });
 
@@ -72,22 +90,48 @@ function IdpoorLine({ id, certificate }: { id: string; certificate: string | nul
     api(`/api/registry/records/${id}/idpoor`).then(setS, () => setS({ unavailable: true }));
   }, [id, certificate]);
   if (!s?.asked && !s?.unavailable) return null;
-  if (s.unavailable) return <p className="mt-1.5 text-xs text-[#596579]">{t('commune.idpoorUnavailable')}</p>;
+  if (s.unavailable) return <p className="text-xs text-[#596579]">{t('commune.idpoorUnavailable')}</p>;
   return s.added ? (
-    <p className="mt-1.5 inline-flex flex-wrap items-center gap-1.5 text-xs font-medium text-emerald-700">
+    <p className="inline-flex flex-wrap items-center gap-1.5 text-xs font-medium text-emerald-700">
       <Icon name="check" className="h-3.5 w-3.5" />
       {s.card_valid_until ? t('commune.idpoorAddedUntil', { date: formatDate(s.card_valid_until) }) : t('commune.idpoorAdded')}
       {s.data_source === 'sandbox' && <SandboxTag />}
-      <span className="font-normal text-[#596579]">· {t('commune.idpoorLive')}</span>
     </p>
   ) : (
-    <p className="mt-1.5 text-xs text-[#596579]">{t('commune.idpoorNotAdded')} · {t('commune.idpoorLive')}</p>
+    <p className="text-xs text-[#596579]">{t('commune.idpoorNotAdded')}</p>
+  );
+}
+
+function SummaryCard({
+  title,
+  icon,
+  badge,
+  children,
+}: {
+  title: string;
+  icon: 'baby' | 'mother' | 'father';
+  badge?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="rounded-xl border border-[#E2E8F0] bg-[#FAFBFD] p-4">
+      <div className="mb-2.5 flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-[#525B6B] uppercase">
+          <Icon name={icon} className="h-3.5 w-3.5 text-primary-500" />
+          {title}
+        </span>
+        {badge}
+      </div>
+      <div className="space-y-1.5 text-sm">{children}</div>
+    </div>
   );
 }
 
 function Detail({ id, session, onChange }: { id: string; session: StaffSession; onChange: () => void }) {
-  const { t, label, formatDate, formatDateTime } = useI18n();
-  const { data: r, error: loadError, refresh } = usePoll<any>(() => api(`/api/registry/records/${id}`), 2000, [id]);
+  const { t, label, formatDateTime } = useI18n();
+  const { data: r, error: loadError, refresh } = usePoll<any>(() => api(`/api/registry/records/${id}`), 2500, [id]);
+  const [detailTab, setDetailTab] = useState<DetailTab>('overview');
+  const [reasonPreset, setReasonPreset] = useState('');
   const [reason, setReason] = useState('');
   const [mode, setMode] = useState<'' | 'documents' | 'revoke'>('');
   const [documents, setDocuments] = useState(false);
@@ -95,12 +139,21 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
   const [lateReason, setLateReason] = useState('');
   const [witness, setWitness] = useState('');
   const [witnessChecked, setWitnessChecked] = useState(false);
-  // Live birth record fields (Prakas 3068, Praka 6) the notice does not carry. All optional.
   const [record, setRecord] = useState<RecordFields>(emptyRecord);
-  const [fix, setFix] = useState<null | { baby_name: string; baby_sex: string; date_of_birth: string; reason: string }>(null);
+  const [fix, setFix] = useState<null | {
+    baby_last_name: string;
+    baby_first_name: string;
+    baby_last_name_kh: string;
+    baby_first_name_kh: string;
+    baby_sex: string;
+    date_of_birth: string;
+    reason: string;
+  }>(null);
   const { busy, error, run, setError } = useAction();
 
   useEffect(() => {
+    setDetailTab('overview');
+    setReasonPreset('');
     setReason('');
     setMode('');
     setFix(null);
@@ -113,7 +166,6 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
     setError('');
   }, [id, setError]);
 
-  // What the family told the nurse at the hospital arrives with the notice: start from it, the registrar only confirms.
   const prefilledFor = useRef('');
   useEffect(() => {
     if (!r || r.id !== id || prefilledFor.current === id) return;
@@ -146,25 +198,46 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
     });
 
   const openMode = (m: 'documents' | 'revoke') => {
-    setMode(mode === m ? '' : m);
-    setReason(t(REASON_KEYS[m][0]));
+    const next = mode === m ? '' : m;
+    setMode(next);
+    if (next) {
+      const firstKey = REASON_KEYS[next][0];
+      setReasonPreset(firstKey);
+      setReason(t(firstKey));
+    } else {
+      setReasonPreset('');
+      setReason('');
+    }
   };
 
   const rows: ChecklistRow[] = r.checklist ?? [];
   const type: 'on_time' | 'grace' | 'delayed' = r.registration_type ?? 'on_time';
   const options: string[] = r.paternity_options ?? ['not_recorded'];
   const basis = paternity && options.includes(paternity) ? paternity : (r.paternity_default ?? 'not_recorded');
-  // Mirrors the server: with "not recorded" or an acknowledgement before the registrar, the father's rows stop asking.
   const skip = basis === 'not_recorded' || basis === 'acknowledged_before_registrar_with_mother_consent' ? ['paternity', 'father_identity'] : ['paternity'];
   const fatherKept = basis !== 'not_recorded' && !!r.father_name;
   const motherNationality = record.mother_nationality || r.mother_nationality_default || 'undetermined';
   const fatherNationality = fatherKept ? record.father_nationality : '';
-  // Prakas 3068, Praka 28: Khmer if either parent is Khmer, otherwise undetermined.
   const childNationality = motherNationality === 'khmer' || fatherNationality === 'khmer' ? 'khmer' : 'undetermined';
   const open = rows.some((row) => !skip.includes(row.category) && (row.status === 'review' || row.status === 'missing'));
   const lateOk = type === 'on_time' || lateReason.trim().length >= 3;
   const witnessOk = type !== 'delayed' || (witness.trim().length >= 2 && witnessChecked);
   const blocked = !r.baby_name || (open && !documents) || !lateOk || !witnessOk;
+
+  const approveAction = () =>
+    post('approve', 'approve', {
+      documents_confirmed: (open && documents) || undefined,
+      paternity_basis: basis,
+      late_reason: type === 'on_time' ? undefined : lateReason.trim(),
+      witness_name: type === 'delayed' ? witness.trim() : undefined,
+      witness_id_checked: type === 'delayed' ? witnessChecked : undefined,
+      mother_nationality: motherNationality,
+      father_nationality: fatherKept ? record.father_nationality || null : undefined,
+      father_dob: fatherKept ? record.father_dob || null : undefined,
+      mother_place_of_birth: record.mother_place_of_birth.trim() || null,
+      father_place_of_birth: fatherKept ? record.father_place_of_birth.trim() || null : undefined,
+    });
+
   const notice: [string, ReactNode][] = [
     [t('reg.trackingNo'), r.tracking_number ? <span className="font-mono">{r.tracking_number}</span> : '—'],
     [t('hn.placeType'), r.place_of_birth_type ? t(`hn.place.${r.place_of_birth_type}` as TranslationKey) : '—'],
@@ -177,478 +250,94 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
   ];
 
   return (
-    <Card
-      title={r.baby_name ?? t('commune.notNamedYet')}
-      subtitle={
-        <span className="font-mono">
-          {r.baby_ref} · {t('commune.prefilledHeading')}
-        </span>
-      }
-      icon="file"
-      action={<StatusPill value={r.status} revoked={!!r.revoked_at} />}
-    >
-      <div className="space-y-6">
-        <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
-          <div className="rounded-lg border border-[#E2E8F0] bg-[#f8fafc] px-3.5 py-2.5 text-sm">
-            <p className="text-xs font-semibold text-[#596579]">{t('reg.typeTitle')}</p>
-            <p className="mt-0.5 font-semibold text-[#1d1d1f]">{t(`reg.type.${type}`)}</p>
-            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-[#4A5568]">
-              {t('reg.daysOld', { days: String(r.days_since_birth ?? '') })}
-              <LegalBasis refs={LEGAL.deadline} />
+    <div className="space-y-4">
+      {/* Focused Record Header + Immediate Actions */}
+      <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-2xs">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusPill value={r.status} revoked={!!r.revoked_at} />
+              <span className="rounded-full bg-[#F1F5F9] px-2.5 py-0.5 font-mono text-xs font-semibold text-[#4A5568]">
+                {r.baby_ref}
+              </span>
+              <span className="rounded-full bg-[#F1F5F9] px-2.5 py-0.5 text-xs font-semibold text-[#4A5568]">
+                {t(`reg.type.${type}`)} · {t('reg.daysOld', { days: String(r.days_since_birth ?? '') })}
+              </span>
+            </div>
+            <h2 className="mt-2 text-xl font-bold tracking-tight text-[#1D1D1F] sm:text-2xl">
+              {r.baby_name_kh ? `${r.baby_name_kh} · ` : ''}
+              {r.baby_name ?? t('commune.notNamedYet')}
+            </h2>
+            <p className="mt-0.5 text-xs text-[#525B6B]">
+              {formatDateTime(r.born_at)} · {label(r.facility_name)}
             </p>
           </div>
-          {r.ex_officio !== false && (
-            <div className="rounded-lg border border-[#E2E8F0] bg-[#f8fafc] px-3.5 py-2.5 text-sm">
-              <p className="font-semibold text-[#1d1d1f]">{t('reg.exOfficio')}</p>
-              <p className="mt-0.5 text-xs text-[#4A5568]">
-                {t('reg.exOfficioHint')} <LegalBasis refs={LEGAL.exOfficio} />
-              </p>
-            </div>
-          )}
-        </div>
 
-        <Alert tone="blue">
-          <span className="flex flex-wrap items-center gap-x-2">
-            {t('reg.noRefusal')} <LegalBasis refs={LEGAL.noRefusal} />
-          </span>
-        </Alert>
-
-        <div>
-          <h3 className="mb-2 text-sm font-bold text-[#1d1d1f]">{t('reg.checklistTitle')}</h3>
-          <DocChecklist rows={rows} registered={r.status === 'registered'} />
-        </div>
-
-        <SandboxChecks id={id} />
-
-        {r.uploads?.length > 0 && (
-          <div>
-            <h3 className="mb-2 text-sm font-bold text-[#1d1d1f]">{t('reg.uploadsTitle')}</h3>
-            <ul className="space-y-2">
-              {r.uploads.map((u: any) => (
-                <li key={u.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-[#E2E8F0] px-3.5 py-2.5 text-sm">
-                  <a href={`/api/registry/records/${id}/uploads/${u.id}`} target="_blank" rel="noreferrer" className="shrink-0">
-                    <img
-                      src={`/api/registry/records/${id}/uploads/${u.id}`}
-                      alt={t('reg.viewPhoto')}
-                      className="h-14 w-14 rounded border border-[#E2E8F0] object-cover"
-                    />
-                  </a>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-semibold text-[#1d1d1f]">
-                      {t(`doc.cat.${u.category}` as TranslationKey)} · {t(`doc.type.${u.document_type}` as TranslationKey)}
-                    </p>
-                    <p className="text-xs text-[#596579]">{t(`reg.upload.${u.status}` as TranslationKey)} · {formatDateTime(u.uploaded_at)}</p>
-                  </div>
-                  {u.status === 'pending' && r.status !== 'registered' && (
-                    <div className="flex gap-2">
-                      <Button variant="success" busy={busy === `accept-${u.id}`} onClick={() => post(`accept-${u.id}`, `uploads/${u.id}/review`, { decision: 'accept' })}>
-                        {t('reg.accept')}
-                      </Button>
-                      <Button variant="danger" busy={busy === `reject-${u.id}`} onClick={() => post(`reject-${u.id}`, `uploads/${u.id}/review`, { decision: 'reject' })}>
-                        {t('reg.reject')}
-                      </Button>
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {r.status_reason && r.status !== 'registered' && (
-          <Alert tone="amber" title={t('commune.waitingDocsTitle')}>
-            {label(r.status_reason)}
-          </Alert>
-        )}
-
-        <dl className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-4 rounded-xl border border-[#E2E8F0] bg-[#f8fafc] p-4 sm:grid-cols-2">
-          <FieldPair label={t('commune.fieldBabyName')}>
-            {r.baby_name ?? <span className="font-normal text-[#596579]">{t('commune.notNamedYet')}</span>}
-          </FieldPair>
-          <FieldPair label={t('commune.fieldSex')}>{r.baby_sex === 'F' ? t('sex.F') : t('sex.M')}</FieldPair>
-          <FieldPair label={t('commune.fieldDob')}>{formatDateTime(r.born_at)}</FieldPair>
-          <FieldPair label={t('commune.fieldPlace')}>{label(r.facility_name)}</FieldPair>
-          <FieldPair label={t('commune.fieldMother')}>
-            {r.mother_name}
-            {r.mother_dob && <span className="font-normal text-[#596579]"> · {t('commune.bornLabel', { dob: r.mother_dob })}</span>}
-          </FieldPair>
-          <FieldPair label={t('commune.fieldMotherId')}>
-            <span className="font-mono tracking-wider">{r.mother_national_id}</span>
-          </FieldPair>
-          <FieldPair label={t('commune.fieldFather')}>
-            {r.father_name ?? <span className="font-normal text-[#596579]">{t('commune.notGiven')}</span>}
-          </FieldPair>
-          <FieldPair label={t('commune.fieldAddress')}>
-            {label(r.mother_address, r.mother_address_km)} <span className="font-mono text-xs text-[#596579]">({r.commune_code})</span>
-          </FieldPair>
-          {r.place_of_birth && (
-            <FieldPair label={t('hn.placeOfBirth')}>{label(r.place_of_birth, r.place_of_birth_km)}</FieldPair>
-          )}
-          {r.paternity_basis && (
-            <FieldPair label={t('reg.paternityTitle')}>{t(`reg.paternity.${r.paternity_basis}` as TranslationKey)}</FieldPair>
-          )}
-          {r.late_reason && <FieldPair label={t('reg.lateReason')}>{label(r.late_reason)}</FieldPair>}
-          {r.witness_name && <FieldPair label={t('reg.witnessName')}>{r.witness_name}</FieldPair>}
-          {r.status === 'registered' && (
-            <>
-              <FieldPair label={t('rec.childNationality')}>{r.child_nationality ? t(`rec.nat.${r.child_nationality}` as TranslationKey) : '—'}</FieldPair>
-              <FieldPair label={t('rec.uic')}>{r.uic ? <span className="font-mono">{r.uic}</span> : '—'}</FieldPair>
-              <FieldPair label={t('rec.motherNationality')}>{r.mother_nationality ? t(`rec.nat.${r.mother_nationality}` as TranslationKey) : '—'}</FieldPair>
-              <FieldPair label={t('rec.fatherNationality')}>{r.father_nationality ? t(`rec.nat.${r.father_nationality}` as TranslationKey) : '—'}</FieldPair>
-              <FieldPair label={t('rec.motherPlace')}>{r.mother_place_of_birth || '—'}</FieldPair>
-              <FieldPair label={t('rec.fatherPlace')}>{r.father_place_of_birth || '—'}</FieldPair>
-              {r.father_dob && <FieldPair label={t('rec.fatherDob')}>{formatDate(r.father_dob)}</FieldPair>}
-            </>
-          )}
-        </dl>
-
-        <div>
-          <h3 className="mb-2 flex flex-wrap items-center gap-x-2 text-sm font-bold text-[#1d1d1f]">
-            {t('reg.noticeTitle')} <LegalBasis refs={LEGAL.noticeFields} />
-          </h3>
-          <dl className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-3 rounded-xl border border-[#E2E8F0] p-4 sm:grid-cols-2">
-            {notice.map(([k, v]) => (
-              <FieldPair key={k} label={k}>
-                {v}
-              </FieldPair>
-            ))}
-          </dl>
-        </div>
-
-        {r.status !== 'registered' && (
-          <div className="space-y-3 border-t border-[#E2E8F0] pt-5">
-            <div>
-              <p className="label flex flex-wrap items-center gap-x-2">
-                {t('reg.paternityTitle')} <LegalBasis refs={LEGAL.paternity} />
-              </p>
-              <div className="mt-1.5 flex flex-wrap gap-2">
-                {options.map((o) => (
-                  <label
-                    key={o}
-                    className={cx(
-                      'flex min-h-[40px] cursor-pointer items-center rounded-md border px-3 py-2 text-sm font-semibold transition',
-                      basis === o
-                        ? 'border-primary-500 bg-primary-50 text-primary-700 ring-1 ring-primary-500'
-                        : 'border-[#E2E8F0] text-[#4A5568] hover:border-primary-300',
-                    )}
-                  >
-                    <input type="radio" name="paternity" className="sr-only" checked={basis === o} onChange={() => setPaternity(o)} />
-                    {t(`reg.paternity.${o}` as TranslationKey)}
-                  </label>
-                ))}
-              </div>
-              <p className="mt-1 text-xs text-[#596579]">{t('reg.paternityNote')}</p>
-            </div>
-
-            {type !== 'on_time' && (
-              <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/50 p-3.5">
-                <p className="flex flex-wrap items-center gap-x-2 text-sm text-amber-900">
-                  {t(type === 'grace' ? 'reg.graceNeeds' : 'reg.delayedNeeds')} <LegalBasis refs={LEGAL.deadline} />
-                </p>
-                <label className="label">
-                  {t('reg.lateReason')}
-                  <input
-                    className="field"
-                    maxLength={300}
-                    value={lateReason}
-                    placeholder={t('reg.lateReasonDemo')}
-                    onChange={(e) => setLateReason(e.target.value)}
-                  />
-                </label>
-                {type === 'delayed' && (
-                  <>
-                    <label className="label">
-                      {t('reg.witnessName')}
-                      <input className="field" maxLength={60} value={witness} onChange={(e) => setWitness(e.target.value)} />
-                    </label>
-                    <Checkbox checked={witnessChecked} onChange={setWitnessChecked} className="items-center text-sm">
-                      {t('reg.witnessId')}
-                    </Checkbox>
-                  </>
+          <div className="flex flex-wrap items-center gap-2">
+            {r.status !== 'registered' ? (
+              <>
+                <Button variant="secondary" icon="file" onClick={() => openMode('documents')} className="!min-h-[42px]">
+                  {t('commune.requestDocsBtn')}
+                </Button>
+                <Button
+                  variant="success"
+                  icon="check"
+                  busy={busy === 'approve'}
+                  disabled={blocked}
+                  onClick={approveAction}
+                  className="!min-h-[42px] px-4"
+                >
+                  {busy === 'approve' ? t('rec.uicRequesting') : t('commune.approveBtn')}
+                </Button>
+              </>
+            ) : (
+              <>
+                <CopyButton value={r.qr_payload} />
+                {!r.revoked_at && (
+                  <Button variant="danger" onClick={() => openMode('revoke')} className="!min-h-[42px]">
+                    {t('commune.revokeBtn')}
+                  </Button>
                 )}
-              </div>
+              </>
             )}
-
-            <div className="space-y-3 rounded-lg border border-[#E2E8F0] p-3.5">
-              <p className="flex flex-wrap items-center gap-x-2 text-sm font-bold text-[#1d1d1f]">
-                {t('rec.title')} <LegalBasis refs={LEGAL.recordFields} />
-              </p>
-              <p className="text-xs text-[#596579]">{t('rec.optional')}</p>
-              {(r.mother_place_of_birth || r.father_nationality || r.father_dob || r.father_place_of_birth) && (
-                <p className="text-xs text-sky-800">{t('reg.recFromHospital')}</p>
-              )}
-              <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="min-w-0 sm:col-span-2 rounded-md bg-[#f8fafc] px-3 py-2 text-sm">
-                  <span className="text-xs font-semibold text-[#596579]">{t('rec.childNationality')}</span>
-                  <p className="flex flex-wrap items-center gap-x-2 font-semibold text-[#1d1d1f]">
-                    {t(`rec.nat.${childNationality}` as TranslationKey)}
-                    <span className="text-xs font-normal text-[#4A5568]">{t('rec.childRule')}</span>
-                    <LegalBasis refs={LEGAL.nationalityField} />
-                  </p>
-                </div>
-                <div className="min-w-0">
-                  <span className="label">{t('rec.motherNationality')}</span>
-                  <Select
-                    value={motherNationality}
-                    onChange={(v) => setRecord({ ...record, mother_nationality: v })}
-                    options={NATIONALITY.map((n) => ({ value: n, label: t(`rec.nat.${n}` as TranslationKey) }))}
-                    ariaLabel={t('rec.motherNationality')}
-                  />
-                </div>
-                <label className="label min-w-0">
-                  {t('rec.motherPlace')}
-                  <input className="field" maxLength={100} value={record.mother_place_of_birth} onChange={(e) => setRecord({ ...record, mother_place_of_birth: e.target.value })} />
-                </label>
-                {fatherKept && (
-                  <>
-                    <div className="min-w-0">
-                      <span className="label">{t('rec.fatherNationality')}</span>
-                      <Select
-                        value={record.father_nationality}
-                        onChange={(v) => setRecord({ ...record, father_nationality: v })}
-                        options={[{ value: '', label: t('rec.notRecorded') }, ...NATIONALITY.map((n) => ({ value: n, label: t(`rec.nat.${n}` as TranslationKey) }))]}
-                        ariaLabel={t('rec.fatherNationality')}
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <span className="label">{t('rec.fatherDob')}</span>
-                      <DatePicker value={record.father_dob} onChange={(v) => setRecord({ ...record, father_dob: v })} ariaLabel={t('rec.fatherDob')} />
-                    </div>
-                    <label className="label min-w-0 sm:col-span-2">
-                      {t('rec.fatherPlace')}
-                      <input className="field" maxLength={100} value={record.father_place_of_birth} onChange={(e) => setRecord({ ...record, father_place_of_birth: e.target.value })} />
-                    </label>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {open && (
-              <Checkbox
-                checked={documents}
-                onChange={setDocuments}
-                className="min-h-[44px] items-center rounded-lg border border-[#E2E8F0] px-3.5 py-2.5 text-sm"
-              >
-                {t('reg.confirmReviewed')}
-              </Checkbox>
-            )}
-            {!r.baby_name && <p className="text-sm text-[#596579]">{t('commune.unlocksAfterName')}</p>}
-            <div className="flex flex-wrap gap-2.5">
-              <Button
-                variant="success"
-                icon="check"
-                className="px-5"
-                busy={busy === 'approve'}
-                disabled={blocked}
-                onClick={() =>
-                  post('approve', 'approve', {
-                    documents_confirmed: (open && documents) || undefined,
-                    paternity_basis: basis,
-                    late_reason: type === 'on_time' ? undefined : lateReason.trim(),
-                    witness_name: type === 'delayed' ? witness.trim() : undefined,
-                    witness_id_checked: type === 'delayed' ? witnessChecked : undefined,
-                    mother_nationality: motherNationality,
-                    father_nationality: fatherKept ? record.father_nationality || null : undefined,
-                    father_dob: fatherKept ? record.father_dob || null : undefined,
-                    mother_place_of_birth: record.mother_place_of_birth.trim() || null,
-                    father_place_of_birth: fatherKept ? record.father_place_of_birth.trim() || null : undefined,
-                  })
-                }
-              >
-                {busy === 'approve' ? t('rec.uicRequesting') : t('commune.approveBtn')}
-              </Button>
-              <Button variant="secondary" icon="file" onClick={() => openMode('documents')}>
-                {t('commune.requestDocsBtn')}
-              </Button>
-            </div>
           </div>
-        )}
+        </div>
 
-        {r.status === 'registered' && (
-          <div className="rise overflow-hidden rounded-xl border border-primary-200 bg-white shadow-2xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-primary-500 px-5 py-3 text-white">
-              <p className="text-xs font-bold tracking-wider uppercase">{t('commune.certHeading')}</p>
-              <p className="font-mono text-xs text-primary-100">{r.certificate_number}</p>
-            </div>
-            <div className="p-4 sm:p-5">
-              <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start sm:gap-5">
-                <div className={cx('shrink-0 rounded-lg border border-[#E2E8F0] bg-white p-2', r.revoked_at && 'opacity-30')}>
-                  <Qr value={r.qr_payload} size={136} />
-                </div>
-                <div className="w-full min-w-0 flex-1 text-sm">
-                  <p className="text-xl font-bold text-[#1d1d1f]">{r.baby_name}</p>
-                  <p className="text-[#4A5568]">
-                    {t('commune.certBornLine', { date: formatDate(r.born_at), facility: label(r.facility_name) })}
-                  </p>
-                  <p className="mt-1 text-[#4A5568]">
-                    {t('commune.certIssuedLine', { date: formatDate(r.registered_at), commune: label(r.commune_name, r.commune_name_km) })}
-                  </p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <CopyButton value={r.qr_payload} />
-                    {!r.revoked_at && (
-                      <Button variant="danger" onClick={() => openMode('revoke')}>
-                        {t('commune.revokeBtn')}
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {r.revoked_at && (
-                <div className="mt-4 space-y-3">
-                  <Alert tone="red" title={t('commune.statusRevoked')}>
-                    {r.revoke_reason}
-                  </Alert>
-                  {!fix ? (
-                    <Button
-                      icon="file"
-                      onClick={() =>
-                        setFix({
-                          baby_name: r.baby_name ?? '',
-                          baby_sex: r.baby_sex,
-                          date_of_birth: khDay(r.born_at),
-                          reason: t('commune.defaultCorrectionReason'),
-                        })
-                      }
-                    >
-                      {t('commune.correctReissueBtn')}
-                    </Button>
-                  ) : (
-                    <div className="rise rounded-xl border border-[#E2E8F0] bg-[#f8fafc] p-4">
-                      <p className="mb-3 text-sm text-[#4A5568]">{t('commune.reissueNote')}</p>
-                      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
-                        <label className="label min-w-0 sm:col-span-3">
-                          {t('commune.fieldBabyName')}
-                          <input
-                            className="field"
-                            value={fix.baby_name}
-                            maxLength={60}
-                            onChange={(e) => setFix({ ...fix, baby_name: e.target.value })}
-                          />
-                        </label>
-                        <div className="min-w-0">
-                          <span className="label">{t('commune.fieldSex')}</span>
-                          <Select
-                            value={fix.baby_sex}
-                            onChange={(v) => setFix({ ...fix, baby_sex: v })}
-                            options={[
-                              { value: 'F', label: t('sex.F') },
-                              { value: 'M', label: t('sex.M') },
-                            ]}
-                            ariaLabel={t('commune.fieldSex')}
-                          />
-                        </div>
-                        <div className="min-w-0 sm:col-span-2">
-                          <span className="label">{t('commune.fieldDob')}</span>
-                          <DatePicker
-                            required
-                            value={fix.date_of_birth}
-                            onChange={(v) => setFix({ ...fix, date_of_birth: v })}
-                            ariaLabel={t('commune.fieldDob')}
-                          />
-                        </div>
-                        <label className="label min-w-0 sm:col-span-3">
-                          {t('commune.whatCorrected')}
-                          <input
-                            className="field"
-                            value={fix.reason}
-                            maxLength={200}
-                            onChange={(e) => setFix({ ...fix, reason: e.target.value })}
-                          />
-                        </label>
-                      </div>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <Button
-                          variant="success"
-                          icon="check"
-                          busy={busy === 'reissue'}
-                          disabled={fix.baby_name.trim().length < 2 || fix.reason.trim().length < 3 || !fix.date_of_birth}
-                          onClick={() => post('reissue', 'reissue', fix).then((ok) => ok && setFix(null))}
-                        >
-                          {t('commune.issueCorrectedBtn')}
-                        </Button>
-                        <Button variant="ghost" onClick={() => setFix(null)}>
-                          {t('common.cancel')}
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {r.uic_requested_at && (
-                <ol className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-[#f8fafc] px-3 py-2 text-xs text-[#4A5568]" aria-label={t('rec.uicSteps')}>
-                  <li>
-                    <span className="font-semibold">{t('rec.uicRequested')}</span> · {formatDateTime(r.uic_requested_at)}
-                  </li>
-                  <li aria-hidden="true">→</li>
-                  <li>
-                    <span className="font-semibold">{t('rec.uicReceived')}</span> <span className="font-mono">{r.uic}</span> · {formatDateTime(r.uic_received_at)}
-                  </li>
-                  <li aria-hidden="true">→</li>
-                  <li className="font-semibold text-emerald-700">{t('rec.uicRegistered')}</li>
-                  <li className="w-full">
-                    <LegalBasis refs={LEGAL.uic} /> <span className="ml-1">{t('rec.uicSimulated')}</span>
-                  </li>
-                </ol>
-              )}
-
-              {r.replaced_certificates?.length > 0 && (
-                <ul className="mt-3 space-y-1 text-xs text-[#596579]">
-                  {r.replaced_certificates.map((c: any) => (
-                    <li key={c.certificate_number}>
-                      {t('commune.replaces')} <span className="font-mono line-through">{c.certificate_number}</span> — {c.correction_reason}
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <p className="mt-4 border-t border-[#E2E8F0] pt-3 text-xs">
-                {r.nsaf_notified ? (
-                  <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
-                    <Icon name="check" className="h-3.5 w-3.5" /> {t('commune.nsafTold')}
-                  </span>
-                ) : (
-                  <span className="text-red-700">
-                    {t('commune.nsafNotTold')}{' '}
-                    <button type="button" className="cursor-pointer font-semibold underline" onClick={() => post('retry', 'retry-nsaf')}>
-                      {t('commune.retryNsaf')}
-                    </button>
-                  </span>
-                )}
-              </p>
-              <IdpoorLine id={id} certificate={r.certificate_number} />
-            </div>
-          </div>
-        )}
-
+        {/* Reason Prompt Drawer (Needs Documents / Revoke): Dropdown pre-fill + manual write */}
         {mode && (
-          <div className="rise rounded-xl border border-[#E2E8F0] bg-[#f8fafc] p-4">
-            <label className="label">
-              {mode === 'revoke' ? t('commune.revokePrompt') : t('commune.docsPrompt')}
-              <input className="field" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
-            </label>
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {REASON_KEYS[mode].map((key) => {
-                const s = t(key);
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setReason(s)}
-                    className={cx(
-                      'min-h-[32px] cursor-pointer rounded-full border px-3 py-1 text-xs font-medium',
-                      reason === s
-                        ? 'border-primary-500 bg-primary-50 text-primary-700'
-                        : 'border-[#E2E8F0] bg-white text-[#4A5568] hover:border-primary-500',
-                    )}
-                  >
-                    {s}
-                  </button>
-                );
-              })}
+          <div className="rise mt-4 space-y-3 rounded-xl border border-[#E2E8F0] bg-[#FAFBFD] p-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="min-w-0">
+                <span className="label">{mode === 'revoke' ? t('commune.revokePrompt') : t('commune.docsPrompt')}</span>
+                <Select
+                  value={reasonPreset}
+                  onChange={(val) => {
+                    setReasonPreset(val);
+                    if (val === 'custom') setReason('');
+                    else setReason(t(val as TranslationKey));
+                  }}
+                  options={[
+                    ...REASON_KEYS[mode].map((key) => ({ value: key, label: t(key) })),
+                    { value: 'custom', label: t('commune.reasonCustom') },
+                  ]}
+                  ariaLabel={mode === 'revoke' ? t('commune.revokePrompt') : t('commune.docsPrompt')}
+                />
+              </div>
+              <label className="label min-w-0">
+                {t('commune.reasonDetailsLabel')}
+                <input
+                  className="field"
+                  value={reason}
+                  maxLength={200}
+                  placeholder={t('commune.reasonCustomPlaceholder')}
+                  onChange={(e) => {
+                    setReason(e.target.value);
+                    setReasonPreset('custom');
+                  }}
+                />
+              </label>
             </div>
-            <div className="mt-3 flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 variant={mode === 'revoke' ? 'danger' : 'primary'}
                 disabled={reason.trim().length < 3}
@@ -664,9 +353,448 @@ function Detail({ id, session, onChange }: { id: string; session: StaffSession; 
           </div>
         )}
 
-        {error && <Alert tone="red">{error}</Alert>}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] pt-3.5">
+          <SegmentedControl<DetailTab>
+            value={detailTab}
+            onChange={setDetailTab}
+            options={[
+              { value: 'overview', label: t('commune.detailOverview') },
+              { value: 'notice', label: t('commune.detailNotice') },
+            ]}
+          />
+          {r.status_reason && r.status !== 'registered' && (
+            <span className="text-xs font-semibold text-amber-800">{label(r.status_reason)}</span>
+          )}
+        </div>
       </div>
-    </Card>
+
+      {error && <Alert tone="red">{error}</Alert>}
+
+      {/* Tab 1: Overview & Decision */}
+      {detailTab === 'overview' && (
+        <div className="space-y-4">
+          {r.status === 'registered' ? (
+            <>
+              <BirthCertificateCard
+                certificateNumber={r.certificate_number}
+                issuedOn={khDay(r.registered_at)}
+                qrPayload={r.qr_payload}
+                revoked={!!r.revoked_at}
+                uic={r.uic}
+                babyName={r.baby_name}
+                babyNameKh={r.baby_name_kh}
+                babySex={r.baby_sex}
+                dateOfBirth={khDay(r.born_at)}
+                placeOfBirth={r.place_of_birth ?? r.facility_name}
+                placeOfBirthKm={r.place_of_birth_km}
+                childNationality={r.child_nationality}
+                motherName={r.mother_name}
+                motherNameKh={r.mother_name_kh}
+                motherDob={r.mother_dob}
+                motherNationality={r.mother_nationality}
+                motherNationalIdMasked={r.mother_national_id_masked}
+                motherIdAddress={r.mother_id_address}
+                motherPlaceOfBirth={r.mother_place_of_birth}
+                fatherName={r.father_name}
+                fatherNameKh={r.father_name_kh}
+                fatherDob={r.father_dob}
+                fatherNationality={r.father_nationality}
+                fatherNationalIdMasked={r.father_national_id_masked}
+                fatherIdAddress={r.father_id_address}
+                fatherPlaceOfBirth={r.father_place_of_birth}
+                provinceName={r.province_name}
+                districtName={r.district_name}
+                communeName={r.commune_name}
+                communeNameKm={r.commune_name_km}
+              />
+
+              {r.revoked_at && (
+                <Card>
+                  <div className="space-y-3">
+                    <Alert tone="red" title={t('commune.statusRevoked')}>
+                      {r.revoke_reason}
+                    </Alert>
+                    {!fix ? (
+                      <Button
+                        icon="file"
+                        onClick={() => {
+                          const en = splitName(r.baby_name);
+                          const kh = splitName(r.baby_name_kh);
+                          setFix({
+                            baby_last_name: en.last,
+                            baby_first_name: en.first,
+                            baby_last_name_kh: kh.last,
+                            baby_first_name_kh: kh.first,
+                            baby_sex: r.baby_sex,
+                            date_of_birth: khDay(r.born_at),
+                            reason: t('commune.defaultCorrectionReason'),
+                          });
+                        }}
+                      >
+                        {t('commune.correctReissueBtn')}
+                      </Button>
+                    ) : (
+                      <div className="rise rounded-xl border border-[#E2E8F0] bg-[#FAFBFD] p-4">
+                        <p className="mb-3 text-sm text-[#4A5568]">{t('commune.reissueNote')}</p>
+                        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                          <label className="label min-w-0">
+                            {t('hospital.babyLastNameKh')}
+                            <input className="field" value={fix.baby_last_name_kh} maxLength={30} onChange={(e) => setFix({ ...fix, baby_last_name_kh: e.target.value })} />
+                          </label>
+                          <label className="label min-w-0">
+                            {t('hospital.babyFirstNameKh')}
+                            <input className="field" value={fix.baby_first_name_kh} maxLength={30} onChange={(e) => setFix({ ...fix, baby_first_name_kh: e.target.value })} />
+                          </label>
+                          <label className="label min-w-0">
+                            {t('hospital.babyLastName')}
+                            <input className="field" value={fix.baby_last_name} maxLength={30} onChange={(e) => setFix({ ...fix, baby_last_name: e.target.value })} />
+                          </label>
+                          <label className="label min-w-0">
+                            {t('hospital.babyFirstName')}
+                            <input className="field" value={fix.baby_first_name} maxLength={30} onChange={(e) => setFix({ ...fix, baby_first_name: e.target.value })} />
+                          </label>
+                          <div className="min-w-0">
+                            <span className="label">{t('commune.fieldSex')}</span>
+                            <Select
+                              value={fix.baby_sex}
+                              onChange={(v) => setFix({ ...fix, baby_sex: v })}
+                              options={[
+                                { value: 'F', label: t('sex.F') },
+                                { value: 'M', label: t('sex.M') },
+                              ]}
+                              ariaLabel={t('commune.fieldSex')}
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <span className="label">{t('commune.fieldDob')}</span>
+                            <DatePicker required value={fix.date_of_birth} onChange={(v) => setFix({ ...fix, date_of_birth: v })} ariaLabel={t('commune.fieldDob')} />
+                          </div>
+                          <label className="label min-w-0 sm:col-span-2">
+                            {t('commune.whatCorrected')}
+                            <input className="field" value={fix.reason} maxLength={200} onChange={(e) => setFix({ ...fix, reason: e.target.value })} />
+                          </label>
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <Button
+                            variant="success"
+                            icon="check"
+                            busy={busy === 'reissue'}
+                            disabled={`${fix.baby_last_name} ${fix.baby_first_name}`.trim().length < 2 || fix.reason.trim().length < 3 || !fix.date_of_birth}
+                            onClick={() => {
+                              const baby_name = [fix.baby_last_name.trim(), fix.baby_first_name.trim()].filter(Boolean).join(' ');
+                              const baby_name_kh = [fix.baby_last_name_kh.trim(), fix.baby_first_name_kh.trim()].filter(Boolean).join(' ') || null;
+                              return post('reissue', 'reissue', {
+                                baby_name,
+                                baby_name_kh,
+                                baby_sex: fix.baby_sex,
+                                date_of_birth: fix.date_of_birth,
+                                reason: fix.reason,
+                              }).then((ok) => ok && setFix(null));
+                            }}
+                          >
+                            {t('commune.issueCorrectedBtn')}
+                          </Button>
+                          <Button variant="ghost" onClick={() => setFix(null)}>
+                            {t('common.cancel')}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </Card>
+              )}
+
+              {/* Compact Downstream Sync Strip */}
+              <div className="rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-2xs">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <p className="text-xs font-semibold text-[#525B6B]">{t('rec.uic')}</p>
+                    <p className="mt-0.5 font-mono text-xs font-bold text-[#1D1D1F]">{r.uic || '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-[#525B6B]">{t('agency.nsaf')}</p>
+                    <div className="mt-0.5 text-xs">
+                      {r.nsaf_notified ? (
+                        <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
+                          <Icon name="check" className="h-3.5 w-3.5" /> {t('commune.nsafTold')}
+                        </span>
+                      ) : (
+                        <span className="text-red-700">
+                          {t('commune.nsafNotTold')}{' '}
+                          <button type="button" className="cursor-pointer font-semibold underline" onClick={() => post('retry', 'retry-nsaf')}>
+                            {t('commune.retryNsaf')}
+                          </button>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-[#525B6B]">{t('agency.idpoor')}</p>
+                    <div className="mt-0.5">
+                      <IdpoorLine id={id} certificate={r.certificate_number} />
+                    </div>
+                  </div>
+                </div>
+                {r.replaced_certificates?.length > 0 && (
+                  <ul className="mt-3 space-y-1 border-t border-[#E2E8F0] pt-2.5 text-xs text-[#596579]">
+                    {r.replaced_certificates.map((c: any) => (
+                      <li key={c.certificate_number}>
+                        {t('commune.replaces')} <span className="font-mono line-through">{c.certificate_number}</span> — {c.correction_reason}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Pending Overview: 3 At-a-Glance Person Summary Cards */}
+              <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-2xs">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  <SummaryCard title={t('gfx.childName')} icon="baby" badge={<Pill tone="blue">{r.baby_sex === 'F' ? t('sex.F') : t('sex.M')}</Pill>}>
+                    {r.baby_name_kh && <p className="font-bold text-[#1D1D1F]">{r.baby_name_kh}</p>}
+                    <p className="font-semibold text-[#1D1D1F]">{r.baby_name ?? t('commune.notNamedYet')}</p>
+                    <p className="text-xs text-[#525B6B]">{label(r.place_of_birth, r.place_of_birth_km) || label(r.facility_name)}</p>
+                  </SummaryCard>
+
+                  <SummaryCard
+                    title={t('parent.mother')}
+                    icon="mother"
+                    badge={
+                      <Pill tone={r.mother_id_verified ? 'green' : 'red'}>
+                        {r.mother_id_verified ? t('hospital.idVerifiedPill') : t('commune.checkIdBadge')}
+                      </Pill>
+                    }
+                  >
+                    {r.mother_name_kh && <p className="font-bold text-[#1D1D1F]">{r.mother_name_kh}</p>}
+                    <p className="font-semibold text-[#1D1D1F]">{r.mother_name}</p>
+                    <p className="font-mono text-xs text-primary-700">{r.mother_national_id}</p>
+                    <p className="text-xs text-[#525B6B]">
+                      {r.mother_id_address || label(r.mother_address, r.mother_address_km)}
+                    </p>
+                  </SummaryCard>
+
+                  <SummaryCard title={t('parent.father')} icon="father">
+                    {r.father_name_kh && <p className="font-bold text-[#1D1D1F]">{r.father_name_kh}</p>}
+                    <p className="font-semibold text-[#1D1D1F]">{r.father_name ?? t('commune.notGiven')}</p>
+                    {r.father_national_id && <p className="font-mono text-xs text-primary-700">{r.father_national_id}</p>}
+                    {r.father_id_address && <p className="text-xs text-[#525B6B]">{r.father_id_address}</p>}
+                  </SummaryCard>
+                </div>
+
+                {/* Single Consolidated Verification Checklist */}
+                <div className="mt-5 border-t border-[#E2E8F0] pt-4">
+                  <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-[#1D1D1F]">{t('reg.checklistTitle')}</h3>
+                    <button
+                      type="button"
+                      onClick={() => setDetailTab('notice')}
+                      className="cursor-pointer text-xs font-semibold text-primary-600 hover:underline"
+                    >
+                      {t('commune.viewMoiDetails')} →
+                    </button>
+                  </div>
+                  <DocChecklist rows={rows} registered={false} />
+                </div>
+
+                {r.uploads?.length > 0 && (
+                  <div className="mt-4 border-t border-[#E2E8F0] pt-4">
+                    <h3 className="mb-2 text-sm font-bold text-[#1D1D1F]">{t('reg.uploadsTitle')}</h3>
+                    <ul className="space-y-2">
+                      {r.uploads.map((u: any) => (
+                        <li key={u.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-[#E2E8F0] px-3.5 py-2.5 text-sm">
+                          <a href={`/api/registry/records/${id}/uploads/${u.id}`} target="_blank" rel="noreferrer" className="shrink-0">
+                            <img
+                              src={`/api/registry/records/${id}/uploads/${u.id}`}
+                              alt={t('reg.viewPhoto')}
+                              className="h-14 w-14 rounded border border-[#E2E8F0] object-cover"
+                            />
+                          </a>
+                          <div className="min-w-0 flex-1">
+                            <p className="font-semibold text-[#1D1D1F]">
+                              {t(`doc.cat.${u.category}` as TranslationKey)} · {t(`doc.type.${u.document_type}` as TranslationKey)}
+                            </p>
+                            <p className="text-xs text-[#596579]">
+                              {t(`reg.upload.${u.status}` as TranslationKey)} · {formatDateTime(u.uploaded_at)}
+                            </p>
+                          </div>
+                          {u.status === 'pending' && (
+                            <div className="flex gap-2">
+                              <Button variant="success" busy={busy === `accept-${u.id}`} onClick={() => post(`accept-${u.id}`, `uploads/${u.id}/review`, { decision: 'accept' })}>
+                                {t('reg.accept')}
+                              </Button>
+                              <Button variant="danger" busy={busy === `reject-${u.id}`} onClick={() => post(`reject-${u.id}`, `uploads/${u.id}/review`, { decision: 'reject' })}>
+                                {t('reg.reject')}
+                              </Button>
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+
+              {/* Streamlined Registrar Decision Card */}
+              <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-2xs space-y-4">
+                <div>
+                  <p className="label flex flex-wrap items-center gap-x-2">
+                    {t('reg.paternityTitle')} <LegalBasis refs={LEGAL.paternity} />
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap gap-2">
+                    {options.map((o) => (
+                      <label
+                        key={o}
+                        className={cx(
+                          'flex min-h-[40px] cursor-pointer items-center rounded-lg border px-3 py-2 text-sm font-semibold transition',
+                          basis === o
+                            ? 'border-primary-500 bg-primary-50 text-primary-700 ring-1 ring-primary-500'
+                            : 'border-[#E2E8F0] text-[#4A5568] hover:border-primary-300',
+                        )}
+                      >
+                        <input type="radio" name="paternity" className="sr-only" checked={basis === o} onChange={() => setPaternity(o)} />
+                        {t(`reg.paternity.${o}` as TranslationKey)}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                {type !== 'on_time' && (
+                  <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/50 p-3.5">
+                    <p className="flex flex-wrap items-center gap-x-2 text-sm text-amber-900">
+                      {t(type === 'grace' ? 'reg.graceNeeds' : 'reg.delayedNeeds')} <LegalBasis refs={LEGAL.deadline} />
+                    </p>
+                    <label className="label">
+                      {t('reg.lateReason')}
+                      <input
+                        className="field"
+                        maxLength={300}
+                        value={lateReason}
+                        placeholder={t('reg.lateReasonDemo')}
+                        onChange={(e) => setLateReason(e.target.value)}
+                      />
+                    </label>
+                    {type === 'delayed' && (
+                      <>
+                        <label className="label">
+                          {t('reg.witnessName')}
+                          <input className="field" maxLength={60} value={witness} onChange={(e) => setWitness(e.target.value)} />
+                        </label>
+                        <Checkbox checked={witnessChecked} onChange={setWitnessChecked} className="items-center text-sm">
+                          {t('reg.witnessId')}
+                        </Checkbox>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                <details className="rounded-xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-3">
+                  <summary className="cursor-pointer list-none text-xs font-semibold text-primary-600 hover:underline">
+                    + {t('rec.title')} ({t(`rec.nat.${childNationality}` as TranslationKey)})
+                  </summary>
+                  <div className="mt-3 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="min-w-0">
+                      <span className="label">{t('rec.motherNationality')}</span>
+                      <Select
+                        value={motherNationality}
+                        onChange={(v) => setRecord({ ...record, mother_nationality: v })}
+                        options={NATIONALITY.map((n) => ({ value: n, label: t(`rec.nat.${n}` as TranslationKey) }))}
+                        ariaLabel={t('rec.motherNationality')}
+                      />
+                    </div>
+                    <label className="label min-w-0">
+                      {t('rec.motherPlace')}
+                      <input className="field" maxLength={100} value={record.mother_place_of_birth} onChange={(e) => setRecord({ ...record, mother_place_of_birth: e.target.value })} />
+                    </label>
+                    {fatherKept && (
+                      <>
+                        <div className="min-w-0">
+                          <span className="label">{t('rec.fatherNationality')}</span>
+                          <Select
+                            value={record.father_nationality}
+                            onChange={(v) => setRecord({ ...record, father_nationality: v })}
+                            options={[{ value: '', label: t('rec.notRecorded') }, ...NATIONALITY.map((n) => ({ value: n, label: t(`rec.nat.${n}` as TranslationKey) }))]}
+                            ariaLabel={t('rec.fatherNationality')}
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="label">{t('rec.fatherDob')}</span>
+                          <DatePicker value={record.father_dob} onChange={(v) => setRecord({ ...record, father_dob: v })} ariaLabel={t('rec.fatherDob')} />
+                        </div>
+                        <label className="label min-w-0 sm:col-span-2">
+                          {t('rec.fatherPlace')}
+                          <input className="field" maxLength={100} value={record.father_place_of_birth} onChange={(e) => setRecord({ ...record, father_place_of_birth: e.target.value })} />
+                        </label>
+                      </>
+                    )}
+                  </div>
+                </details>
+
+                {open && (
+                  <Checkbox
+                    checked={documents}
+                    onChange={setDocuments}
+                    className="min-h-[44px] items-center rounded-lg border border-amber-200 bg-amber-50/50 px-3.5 py-2.5 text-sm"
+                  >
+                    {t('reg.confirmReviewed')}
+                  </Checkbox>
+                )}
+
+                {!r.baby_name && <p className="text-sm text-[#596579]">{t('commune.unlocksAfterName')}</p>}
+
+                <div className="flex flex-wrap gap-2.5">
+                  <Button
+                    variant="success"
+                    icon="check"
+                    className="!min-h-[44px] px-5"
+                    busy={busy === 'approve'}
+                    disabled={blocked}
+                    onClick={approveAction}
+                  >
+                    {busy === 'approve' ? t('rec.uicRequesting') : t('commune.approveBtn')}
+                  </Button>
+                  <Button variant="secondary" icon="file" onClick={() => openMode('documents')} className="!min-h-[44px]">
+                    {t('commune.requestDocsBtn')}
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Tab 2: Hospital Notice Metadata & MOI Checks */}
+      {detailTab === 'notice' && (
+        <div className="space-y-4">
+          <Alert tone="blue">
+            <span className="flex flex-wrap items-center gap-x-2">
+              {t('reg.noRefusal')} <LegalBasis refs={LEGAL.noRefusal} />
+              {r.ex_officio !== false && (
+                <>
+                  <span>·</span>
+                  <span>{t('reg.exOfficio')}</span>
+                  <LegalBasis refs={LEGAL.exOfficio} />
+                </>
+              )}
+            </span>
+          </Alert>
+
+          <Card title={t('reg.noticeTitle')} icon="file" action={<LegalBasis refs={LEGAL.noticeFields} />}>
+            <dl className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+              {notice.map(([k, v]) => (
+                <FieldPair key={k} label={k}>
+                  {v}
+                </FieldPair>
+              ))}
+              {r.late_reason && <FieldPair label={t('reg.lateReason')}>{label(r.late_reason)}</FieldPair>}
+              {r.witness_name && <FieldPair label={t('reg.witnessName')}>{r.witness_name}</FieldPair>}
+            </dl>
+          </Card>
+
+          <SandboxChecks id={id} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -681,7 +809,15 @@ function Births({ session, records }: { session: StaffSession; records: ReturnTy
   const term = query.trim().toLowerCase();
   const shown = items.filter((i) => {
     if (filter !== 'all' && i.status !== filter) return false;
-    if (term && !(i.baby_name ?? '').toLowerCase().includes(term) && !i.baby_ref.toLowerCase().includes(term)) return false;
+    if (
+      term &&
+      !(i.baby_name ?? '').toLowerCase().includes(term) &&
+      !(i.baby_name_kh ?? '').toLowerCase().includes(term) &&
+      !(i.mother_name ?? '').toLowerCase().includes(term) &&
+      !i.baby_ref.toLowerCase().includes(term)
+    ) {
+      return false;
+    }
     return true;
   });
 
@@ -707,54 +843,59 @@ function Births({ session, records }: { session: StaffSession; records: ReturnTy
 
       {records.error && <Alert tone="red">{records.error}</Alert>}
 
-      <div className="grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-[320px_1fr]">
-        <Card title={t('commune.inboxTitle')} icon="commune" flush>
-          <div className="border-b border-[#E2E8F0] p-3">
-            <div className="relative">
-              <Icon name="search" className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#596579]" />
-              <input
-                type="search"
-                className="field !mt-0 pl-9"
-                placeholder={t('commune.searchPlaceholder')}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                aria-label={t('commune.searchPlaceholder')}
-              />
+      <div className="grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-[330px_1fr]">
+        <div className="lg:sticky lg:top-4">
+          <Card title={t('commune.inboxTitle')} icon="commune" flush>
+            <div className="border-b border-[#E2E8F0] p-3">
+              <div className="relative">
+                <Icon name="search" className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#596579]" />
+                <input
+                  type="search"
+                  className="field !mt-0 pl-9"
+                  placeholder={t('commune.searchPlaceholder')}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  aria-label={t('commune.searchPlaceholder')}
+                />
+              </div>
             </div>
-          </div>
-          {!shown.length ? (
-            <Empty>{t('commune.inboxEmpty')}</Empty>
-          ) : (
-            <ul className="max-h-[44vh] divide-y divide-[#E2E8F0] overflow-auto lg:max-h-[70vh]">
-              {shown.map((i) => (
-                <li key={i.id}>
-                  <button
-                    type="button"
-                    onClick={() => setSelected(i.id)}
-                    className={cx(
-                      'rise flex w-full cursor-pointer items-start justify-between gap-3 border-l-4 px-4 py-3 text-left transition hover:bg-[#f8fafc]',
-                      selected === i.id ? 'border-l-primary-500 bg-primary-50 hover:bg-primary-50' : 'border-l-transparent',
-                    )}
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-bold text-[#1d1d1f]">
-                        {i.baby_name ?? <span className="text-[#596579]">{t('commune.noNameYet')}</span>}
+            {!shown.length ? (
+              <Empty>{t('commune.inboxEmpty')}</Empty>
+            ) : (
+              <ul className="max-h-[42vh] divide-y divide-[#E2E8F0] overflow-auto lg:max-h-[calc(100vh-220px)]">
+                {shown.map((i) => (
+                  <li key={i.id}>
+                    <button
+                      type="button"
+                      onClick={() => setSelected(i.id)}
+                      className={cx(
+                        'rise flex w-full cursor-pointer items-start justify-between gap-2.5 border-l-4 px-4 py-3 text-left transition hover:bg-[#f8fafc]',
+                        selected === i.id ? 'border-l-primary-500 bg-primary-50 hover:bg-primary-50' : 'border-l-transparent',
+                      )}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-bold text-[#1d1d1f]">
+                          {i.baby_name_kh ? `${i.baby_name_kh} · ` : ''}
+                          {i.baby_name ?? <span className="text-[#596579]">{t('commune.noNameYet')}</span>}
+                        </span>
+                        <span className="mt-0.5 block truncate text-xs text-[#4A5568]">
+                          {i.mother_name} · {formatDateTime(i.born_at)}
+                        </span>
+                        <span className="mt-0.5 block font-mono text-[11px] text-[#596579]">
+                          {i.baby_ref} · {label(i.facility_name)}
+                        </span>
                       </span>
-                      <span className="block truncate text-xs text-[#4A5568]">
-                        {t('commune.bornAt', { dt: formatDateTime(i.born_at), facility: label(i.facility_name) })}
+                      <span className="flex shrink-0 flex-col items-end gap-1">
+                        <StatusPill value={i.status} revoked={!!i.revoked_at} />
+                        {!i.mother_id_verified && <Pill tone="red">{t('commune.checkIdBadge')}</Pill>}
                       </span>
-                      <span className="block font-mono text-xs text-[#596579]">{i.baby_ref}</span>
-                    </span>
-                    <span className="flex shrink-0 flex-col items-end gap-1">
-                      <StatusPill value={i.status} revoked={!!i.revoked_at} />
-                      {!i.mother_id_verified && <Pill tone="red">{t('commune.checkIdBadge')}</Pill>}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
 
         {selected ? (
           <Detail id={selected} session={session} onChange={records.refresh} />
@@ -768,91 +909,28 @@ function Births({ session, records }: { session: StaffSession; records: ReturnTy
   );
 }
 
-function Deaths({ session, deaths }: { session: StaffSession; deaths: ReturnType<typeof usePoll<any>> }) {
-  const { t, label, formatDate } = useI18n();
-  const { busy, error, run } = useAction();
-  const [message, setMessage] = useState('');
-
-  return (
-    <Card title={t('commune.deathsTitle')} icon="file" flush>
-      {(message || error) && (
-        <div className="space-y-2 p-4 pb-0">
-          {message && <Alert tone="green">{message}</Alert>}
-          {error && <Alert tone="red">{error}</Alert>}
-        </div>
-      )}
-      {!deaths.data?.items.length ? (
-        <Empty>{t('commune.noDeaths')}</Empty>
-      ) : (
-        <ul className="divide-y divide-[#E2E8F0]">
-          {deaths.data.items.map((d: any) => (
-            <li key={d.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 text-sm sm:px-6">
-              <span className="min-w-0 flex-1">
-                <strong className="text-[#1d1d1f]">{d.deceased_name}</strong>{' '}
-                <span className="ml-1 font-mono text-[#596579]">{d.id_masked}</span>
-                <span className="block text-xs text-[#4A5568]">
-                  {t('commune.diedLine', { date: formatDate(d.died_on), facility: label(d.facility_name) })}
-                </span>
-              </span>
-              {d.status === 'registered' && d.nsaf_notified && d.idpoor_notified ? (
-                <Pill tone="green">{t('commune.deathRegisteredPill')}</Pill>
-              ) : (
-                <Button
-                  icon="check"
-                  busy={busy === d.id}
-                  onClick={() =>
-                    run(d.id, async () => {
-                      const r = await api(`/api/registry/deaths/${d.id}/approve`, { csrf: session.csrf, body: {} });
-                      setMessage(
-                        t('commune.deathApprovedMsg', {
-                          stopped: r.payments_stopped,
-                          idpoor: r.idpoor_notified ? t('commune.yes') : t('commune.notYet'),
-                        }),
-                      );
-                      await deaths.refresh();
-                    })
-                  }
-                >
-                  {d.status === 'registered' ? t('commune.deathSendAgain') : t('commune.deathApproveBtn')}
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
-  );
-}
-
 function Workspace({
   session,
-  tab,
-  onCounts,
+  onCount,
 }: {
   session: StaffSession;
-  tab: CommuneTab;
-  onCounts: (births: number, deaths: number) => void;
+  onCount: (births: number) => void;
 }) {
-  const records = usePoll<any>(() => api('/api/registry/records'), 2000);
-  const deaths = usePoll<any>(() => api('/api/registry/deaths'), 2500);
+  const records = usePoll<any>(() => api('/api/registry/records'), 2500);
   const birthCount = records.data?.items?.length ?? 0;
-  const deathCount = deaths.data?.items?.length ?? 0;
 
   useEffect(() => {
-    onCounts(birthCount, deathCount);
-  }, [birthCount, deathCount, onCounts]);
+    onCount(birthCount);
+  }, [birthCount, onCount]);
 
-  if (tab === 'deaths') return <Deaths session={session} deaths={deaths} />;
   return <Births session={session} records={records} />;
 }
 
 export default function Commune() {
   const { t } = useI18n();
-  const [tab, setTab] = useState<CommuneTab>('births');
-  const [counts, setCounts] = useState<{ births?: number; deaths?: number }>({});
-  const handleCounts = useCallback(
-    (births: number, deaths: number) =>
-      setCounts((prev) => (prev.births === births && prev.deaths === deaths ? prev : { births, deaths })),
+  const [birthCount, setBirthCount] = useState<number>();
+  const handleCount = useCallback(
+    (births: number) => setBirthCount((prev) => (prev === births ? prev : births)),
     [],
   );
 
@@ -872,13 +950,12 @@ export default function Commune() {
         { username: 'registrar.c', label: t('commune.acc3') },
       ]}
       navItems={[
-        { id: 'births', label: t('commune.tabBirths'), icon: 'baby', count: counts.births },
-        { id: 'deaths', label: t('commune.tabDeaths'), icon: 'file', count: counts.deaths },
+        { id: 'births', label: t('commune.tabBirths'), icon: 'baby', count: birthCount },
       ]}
-      activeNav={tab}
-      onNavChange={(id) => setTab(id as CommuneTab)}
+      activeNav="births"
+      onNavChange={() => {}}
     >
-      {(session) => <Workspace session={session} tab={tab} onCounts={handleCounts} />}
+      {(session) => <Workspace session={session} onCount={handleCount} />}
     </AgencyShell>
   );
 }

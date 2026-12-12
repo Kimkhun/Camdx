@@ -2,7 +2,7 @@
 import type { KeyObject } from 'node:crypto';
 import { signText, verifyText } from './crypto.ts';
 
-export type Certificate = { no: string; name: string; dob: string; commune: string; issued: string };
+export type Certificate = { no: string; name: string; name_kh?: string; dob: string; commune: string; issued: string };
 
 export function encodeCertificate(cert: Certificate, privateKey: KeyObject): string {
   const body = `BR1.${Buffer.from(JSON.stringify(cert)).toString('base64url')}`;

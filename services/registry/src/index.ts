@@ -71,15 +71,21 @@ const db = await connectDb(NAME, `
   -- CamDX sandbox ids, next to ours: the MOH birth notice and child this birth was linked to (feature C).
   ALTER TABLE registrations ADD COLUMN IF NOT EXISTS sandbox_birth_notice_id TEXT;
   ALTER TABLE registrations ADD COLUMN IF NOT EXISTS sandbox_child_id TEXT;
+  -- Khmer names and father national ID for dual-parent portal access & official document rendering.
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS mother_name_kh TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS father_name_kh TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS baby_name_kh TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS father_national_id TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS mother_id_address TEXT;
+  ALTER TABLE registrations ADD COLUMN IF NOT EXISTS father_id_address TEXT;
   -- Praka 23 has two kinds of acknowledgement; the old single value was the one made before the registrar.
   UPDATE registrations SET paternity_basis='acknowledged_before_registrar_with_mother_consent' WHERE paternity_basis='acknowledgement';
-  CREATE TABLE IF NOT EXISTS deaths (
-    death_event_id UUID PRIMARY KEY, deceased_national_id TEXT NOT NULL, deceased_name TEXT NOT NULL, died_on DATE NOT NULL,
-    commune_code TEXT NOT NULL, facility_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', registered_on DATE,
-    nsaf_notified BOOLEAN, idpoor_notified BOOLEAN, received_at TIMESTAMPTZ NOT NULL DEFAULT now());
+  DROP TABLE IF EXISTS deaths;
   CREATE TABLE IF NOT EXISTS parent_challenges (
     challenge_id UUID PRIMARY KEY, national_id TEXT NOT NULL, full_name TEXT NOT NULL, otp_hash TEXT NOT NULL,
     attempts INT NOT NULL DEFAULT 0, expires_at TIMESTAMPTZ NOT NULL);
+  CREATE TABLE IF NOT EXISTS camdigikey_challenges (
+    challenge_id UUID PRIMARY KEY, expires_at TIMESTAMPTZ NOT NULL);
   ${ACCESS_SCHEMA}
 `);
 const geo = loadGeo(env('DATA_DIR'), NAME);
@@ -114,13 +120,18 @@ async function seed() {
     const fatherNationality = registered && paternity !== 'not_recorded' && f.father_name ? 'khmer' : null;
     const uicAt = registered ? new Date(new Date(b.registered_at!).getTime() - 90_000) : null;
     await insertRows(db, 'registrations', [{
-      birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, baby_name: b.baby_name, baby_sex: b.baby_sex, born_at: b.born_at,
-      weight_grams: null, mother_national_id: f.national_id, mother_name: f.mother_name, mother_dob: f.id_valid ? f.mother_dob : null,
+      birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, baby_name: b.baby_name, baby_name_kh: b.baby_name_kh, baby_sex: b.baby_sex, born_at: b.born_at,
+      weight_grams: null, mother_national_id: f.national_id, mother_name: f.mother_name, mother_name_kh: f.mother_name_kh,
+      mother_dob: f.id_valid ? f.mother_dob : null,
       mother_id_verified: f.id_valid, mother_address: address(f.village.village_code),
+      mother_id_address: `${address(f.village.village_code)}, Cambodia`,
       father_name: paternity === 'not_recorded' ? null : f.father_name,
+      father_name_kh: paternity === 'not_recorded' ? null : f.father_name_kh,
+      father_national_id: paternity === 'not_recorded' ? null : f.father_national_id,
+      father_id_address: paternity === 'not_recorded' || !f.father_national_id ? null : `${address(f.village.village_code)}, Cambodia`,
       village_code: f.village.village_code, commune_code: f.village.commune_code, facility_code: b.facility.code, facility_name: b.facility.name,
       consent_given: true, status: state.status, status_reason: state.reason, certificate_number: certificate,
-      qr_payload: certificate ? encodeCertificate({ no: certificate, name: b.baby_name!, dob: b.dob, commune: f.village.commune_code, issued: khDate(b.registered_at!) }, certificateKey) : null,
+      qr_payload: certificate ? encodeCertificate({ no: certificate, name: b.baby_name!, ...(b.baby_name_kh ? { name_kh: b.baby_name_kh } : {}), dob: b.dob, commune: f.village.commune_code, issued: khDate(b.registered_at!) }, certificateKey) : null,
       registered_at: b.registered_at, registered_by: registered ? 'seed' : null, nsaf_notified: registered ? true : null, received_at: b.recorded_at,
       tracking_number: b.tracking_number, facility_type: b.facility.type, place_of_birth_type: b.place_of_birth_type,
       place_village_code: b.place_village_code, birth_type: b.birth_type, attendant_type: b.attendant_type,
@@ -151,8 +162,8 @@ await seedAccounts(db, geo.demoCommunes.map((villages, i) => ({
 })));
 
 const app = createApp(NAME);
-// Organizer sandbox (read-only): the MOI records behind the registrar's document checklist.
-const sandbox = sandboxFromEnv(NAME, ['people', 'identityDocuments', 'residences', 'civilRecords', 'geoAreas', 'birthNotices', 'serviceDefinitions', 'serviceApplications', 'lostReports']);
+// Organizer sandbox (read-only): the MOI records behind the registrar's document checklist and family links.
+const sandbox = sandboxFromEnv(NAME, ['people', 'identityDocuments', 'households', 'residences', 'civilRecords', 'geoAreas', 'birthNotices', 'serviceDefinitions', 'serviceApplications', 'lostReports', 'idpoor', 'familyPackage']);
 void sandbox.start();
 registryRoutes(app, { db, geo, call: exchangeClient(member), certificateKey, certificatePublicKey, sandbox, memberId: member.id });
 
@@ -166,9 +177,12 @@ expose(
   'birth-notifications',
   z.strictObject({
     event: eventEnvelope.optional(), // feature F: the EventNotification envelope
-    birth_event_id: z.uuid(), baby_ref: z.string().max(20), baby_name: name, baby_sex: z.enum(['F', 'M']), born_at: z.iso.datetime(),
-    mother_national_id: z.string().regex(NATIONAL_ID_PATTERN), mother_name: z.string().max(60),
-    mother_dob: z.iso.date().nullable(), mother_id_verified: z.boolean(), father_name: name, village_code: z.string().max(40),
+    birth_event_id: z.uuid(), baby_ref: z.string().max(20), baby_name: name, baby_name_kh: name.optional().default(null),
+    baby_sex: z.enum(['F', 'M']), born_at: z.iso.datetime(),
+    mother_national_id: z.string().regex(NATIONAL_ID_PATTERN), mother_name: z.string().max(60), mother_name_kh: name.optional().default(null),
+    mother_dob: z.iso.date().nullable(), mother_id_verified: z.boolean(),
+    father_name: name, father_name_kh: name.optional().default(null), father_national_id: z.string().regex(NATIONAL_ID_PATTERN).nullable().default(null),
+    village_code: z.string().max(40),
     facility_code: z.string().max(40), facility_name: z.string().max(100), consent_given: z.literal(true),
     // Notice of live birth (Prakas 4772, Praka 4)
     tracking_number: text(40), facility_type: text(20), place_of_birth_type: text(20), place_of_birth_other: text(60),
@@ -178,6 +192,7 @@ expose(
     sandbox_birth_notice_id: text(40), sandbox_child_id: text(40),
     // Live birth record (Prakas 3068) details the family gave at the hospital, so nobody has to go to the commune.
     // All optional; the mother's nationality is not asked: a verified Khmer ID card already shows it.
+    mother_id_address: text(180), father_id_address: text(180),
     mother_place_of_birth: text(100), father_nationality: z.enum(['khmer', 'undetermined']).nullable().default(null),
     father_dob: z.iso.date().nullable().default(null), father_place_of_birth: text(100),
   }),
@@ -210,20 +225,9 @@ expose('registration-status', z.strictObject({ birth_event_id: z.uuid() }), asyn
   };
 });
 
-expose(
-  'death-notifications',
-  z.strictObject({ death_event_id: z.uuid(), deceased_national_id: z.string().regex(NATIONAL_ID_PATTERN), deceased_name: z.string().max(60), died_on: z.iso.date(), village_code: z.string().max(40), facility_name: z.string().max(100) }),
-  async ({ village_code, ...d }) => {
-    const village = geo.village(village_code);
-    if (!village) throw new HttpError(400, 'unknown village code');
-    await insertRows(db, 'deaths', [{ ...d, commune_code: village.commune_code }]);
-    return { death_event_id: d.death_event_id, received: true };
-  },
-);
-
 sandboxStatusRoute(app, member, sandbox);
 resettable(app, member, async () => {
-  await db.query('TRUNCATE registrations, certificate_history, marriage_certificates, residence_records, document_uploads, deaths, parent_challenges, access_log');
+  await db.query('TRUNCATE registrations, certificate_history, marriage_certificates, residence_records, document_uploads, parent_challenges, camdigikey_challenges, access_log');
   await seed();
 });
 

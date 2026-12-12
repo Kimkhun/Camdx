@@ -10,12 +10,11 @@ members:
   nsaf:         { id: KH-DEMO/GOV/NSAF/family-package,  label: NSAF Family Package }
 
 purposes:
-  CIVIL_REGISTRATION: Register a birth or death
+  CIVIL_REGISTRATION: Register a birth
   FAMILY_PACKAGE_ELIGIBILITY: Check and deliver the NSAF Family Package
   PARENT_SIGN_IN: Confirm a parent's identity at sign-in
   PARENT_SELF_SERVICE: Show a parent their own child's status
-  BENEFIT_STOP: Stop payments after a registered death
-  HOUSEHOLD_UPDATE: Update a household after a registered birth or death
+  HOUSEHOLD_UPDATE: Update a household after a registered birth
 
 rules:
   # ---- Birth, step 1: the hospital sends its notice of live birth to the commune registry only ----
@@ -32,9 +31,9 @@ rules:
     purposes: [CIVIL_REGISTRATION]
     # No weight: it stays on the hospital's notice. The live birth record (Prakas 3068, Praka 6) does not hold it.
     # event: the EventNotification envelope (feature F). It holds no personal data; the exchange logs it whole.
-    request_fields: [event, birth_event_id, baby_ref, baby_name, baby_sex, born_at,
-                     mother_national_id, mother_name, mother_dob, mother_id_verified,
-                     father_name, village_code, facility_code, facility_name, consent_given,
+    request_fields: [event, birth_event_id, baby_ref, baby_name, baby_name_kh, baby_sex, born_at,
+                     mother_national_id, mother_name, mother_name_kh, mother_dob, mother_id_verified,
+                     father_name, father_name_kh, father_national_id, village_code, facility_code, facility_name, consent_given,
                      # Notice of live birth (Inter-Ministerial Prakas 4772, Praka 4)
                      tracking_number, facility_type, place_of_birth_type, place_of_birth_other,
                      place_village_code, birth_type, birth_type_other, attendant_type, attendant_other,
@@ -43,7 +42,8 @@ rules:
                      parents_married, paternity_acknowledged,
                      # CamDX sandbox ids when the birth links to an existing MOH birth notice
                      sandbox_birth_notice_id, sandbox_child_id,
-                     # Live birth record (Prakas 3068) details asked at the hospital, so the family need not go to the commune
+                     # Live birth record (Prakas 3068) and National ID registered addresses
+                     mother_id_address, father_id_address,
                      mother_place_of_birth, father_nationality, father_dob, father_place_of_birth]
     response_fields: [birth_event_id, received]
 
@@ -71,9 +71,9 @@ rules:
   # ---- Registry: after approval, and on behalf of the signed-in parent ----
   - client: registry
     service: national-id/identity/verify
-    purposes: [PARENT_SIGN_IN]
+    purposes: [PARENT_SIGN_IN, PARENT_SELF_SERVICE]
     request_fields: [national_id]
-    response_fields: [valid, full_name]
+    response_fields: [valid, full_name, full_name_kh, dob, gender, document_status, issued_date, expired_date, person_id, address, address_kh, data_source]
 
   - client: registry
     service: nsaf/registration-confirmed
@@ -113,20 +113,6 @@ rules:
     request_fields: [birth_event_id]
     response_fields: [items.action, items.actor, items.purpose, items.accessed_at]
 
-  # ---- Death (same pattern; cause of death never leaves the hospital) ----
-  - client: hospital
-    service: registry/death-notifications
-    purposes: [CIVIL_REGISTRATION]
-    request_fields: [death_event_id, deceased_national_id, deceased_name, died_on, village_code,
-                     facility_name]
-    response_fields: [death_event_id, received]
-
-  - client: registry
-    service: nsaf/death-registered
-    purposes: [BENEFIT_STOP]
-    request_fields: [birth_event_ids, registered_on]
-    response_fields: [received, stopped]
-
   # After registration: if the mother's household is IDPoor, the baby is added to it (name, sex, date of birth only).
   - client: registry
     service: idpoor/birth-registered
@@ -140,9 +126,3 @@ rules:
     purposes: [HOUSEHOLD_UPDATE, PARENT_SELF_SERVICE]
     request_fields: [birth_event_id]
     response_fields: [added, added_on, card_valid_until, data_source]
-
-  - client: registry
-    service: idpoor/death-registered
-    purposes: [HOUSEHOLD_UPDATE]
-    request_fields: [national_id, registered_on]
-    response_fields: [received]

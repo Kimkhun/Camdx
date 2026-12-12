@@ -18,8 +18,6 @@ import {
   Icon,
   LegalBasis,
   Pill,
-  Prefilled,
-  SandboxTag,
   Select,
   Table,
   cx,
@@ -30,7 +28,8 @@ import {
 import type { DataSourceInfo, StaffSession } from '../lib/ui.tsx';
 import { LEGAL } from '../lib/legal.ts';
 
-type HospitalTab = 'birth' | 'sent' | 'death';
+type HospitalTab = 'birth' | 'sent';
+type WizardStep = 1 | 2 | 3;
 
 const AGENCY_KEYS: Record<string, TranslationKey> = {
   registry: 'agency.registry',
@@ -43,53 +42,152 @@ const PURPOSE_KEYS: Record<string, TranslationKey> = {
 };
 
 type DemoMother = {
-  key: string; fatherId?: string; bornOn?: string; noMotherId?: boolean;
-  label: string; label_km?: string; sex: string; id: string; first: string; last: string; dob: string; phone: string;
-  father: string; fatherPhone: string; married: string; baby: string; weight: string; commune: number; village: number;
+  key: string;
+  fatherId?: string;
+  fatherDob?: string;
+  motherIdAddress?: string;
+  fatherIdAddress?: string;
+  bornOn?: string;
+  noMotherId?: boolean;
+  label: string;
+  label_km?: string;
+  sex: string;
+  id: string;
+  first: string;
+  last: string;
+  dob: string;
+  phone: string;
+  father: string;
+  father_km?: string;
+  fatherPhone: string;
+  married: string;
+  baby: string;
+  baby_km?: string;
+  weight: string;
+  commune: number;
+  village: number;
   sandbox?: { person_id: string; document_status: string; idpoor: string; married: string; area: string | null };
-  /** Status of her ID card, to flag EXPIRED or LOST cards on the chip. */
   docStatus?: string;
 };
-// The same five mothers as the CamDX sandbox demo (shared/src/seed.ts families 1-5 copy them), used when the sandbox
-// is off or offline, so the demo looks the same either way. Built exactly as fromSandbox() below builds them.
+
 const LOCAL_DEMO_MOTHERS: DemoMother[] = [
-  { key: 'local-tep', label: 'TEP Socheata', label_km: 'ទេព សុជាតា', sex: 'M', id: 'DOC-0184', last: 'TEP', first: 'Socheata', dob: '1984-06-27', phone: '000 000 200', father: 'MEAS Sopheak', fatherPhone: '000 000 600', married: 'yes', baby: 'TEP Dara', weight: '2900', commune: 0, village: 0, docStatus: 'VALID' },
-  { key: 'local-pich', label: 'PICH Socheata', label_km: 'ពេជ្រ សុជាតា', sex: 'F', id: 'DOC-0194', last: 'PICH', first: 'Socheata', dob: '1985-07-11', phone: '000 000 201', father: '', fatherPhone: '', married: 'no', baby: 'PICH Sreyroth', weight: '3020', commune: 1, village: 1, docStatus: 'VALID' },
-  { key: 'local-keo', label: 'KEO Sophea', label_km: 'កែវ សុភា', sex: 'M', id: 'DOC-0002', last: 'KEO', first: 'Sophea', dob: '1981-01-01', phone: '000 000 202', father: '', fatherPhone: '', married: 'no', baby: 'KEO Vireak', weight: '3140', commune: 0, village: 2, docStatus: 'VALID' },
-  { key: 'local-seng', label: 'SENG Raksmey', label_km: 'សេង រស្មី', sex: 'F', id: 'DOC-0182', last: 'SENG', first: 'Raksmey', dob: '1986-12-31', phone: '000 000 203', father: 'MEAS Visal', fatherPhone: '000 000 603', married: 'yes', baby: 'SENG Malis', weight: '3260', commune: 1, village: 3, docStatus: 'EXPIRED' },
-  { key: 'local-mao', label: 'MAO Socheata', label_km: 'ម៉ៅ សុជាតា', sex: 'M', id: 'DOC-0001', last: 'MAO', first: 'Socheata', dob: '1980-01-01', phone: '000 000 204', father: 'YIM Dara', fatherPhone: '000 000 604', married: 'yes', baby: 'MAO Sovan', weight: '3380', commune: 0, village: 4, docStatus: 'LOST' },
+  { key: 'local-tep', label: 'TEP Socheata', label_km: 'ទេព សុជាតា', sex: 'M', id: 'DOC-0184', last: 'TEP', first: 'Socheata', dob: '1984-06-27', phone: '000 000 200', father: 'MEAS Sopheak', father_km: 'មាស សុភ័ក្ត្រ', fatherId: 'DOC-0185', fatherPhone: '000 000 600', married: 'yes', baby: 'TEP Dara', baby_km: 'ទេព ដារ៉ា', weight: '2900', commune: 0, village: 0, docStatus: 'VALID' },
+  { key: 'local-ly', label: 'LY Socheata', label_km: 'លី សុជាតា', sex: 'M', id: 'DOC-0187', last: 'LY', first: 'Socheata', dob: '1990-05-08', phone: '000 000 205', father: 'CHAN Vichet', father_km: 'ចាន់ វិចិត្រ', fatherId: 'DOC-0186', fatherDob: '1990-10-22', fatherPhone: '000 000 605', married: 'yes', baby: 'CHAN Sokha', baby_km: 'ចាន់ សុខា', weight: '3180', commune: 0, village: 1, docStatus: 'VALID' },
+  { key: 'local-pich', label: 'PICH Socheata', label_km: 'ពេជ្រ សុជាតា', sex: 'F', id: 'DOC-0194', last: 'PICH', first: 'Socheata', dob: '1985-07-11', phone: '000 000 201', father: '', fatherPhone: '', married: 'no', baby: 'PICH Sreyroth', baby_km: 'ពេជ្រ ស្រីរ័ត្ន', weight: '3020', commune: 1, village: 1, docStatus: 'VALID' },
+  { key: 'local-keo', label: 'KEO Sophea', label_km: 'កែវ សុភា', sex: 'M', id: 'DOC-0002', last: 'KEO', first: 'Sophea', dob: '1981-01-01', phone: '000 000 202', father: '', fatherPhone: '', married: 'no', baby: 'KEO Vireak', baby_km: 'កែវ វិរៈ', weight: '3140', commune: 0, village: 2, docStatus: 'VALID' },
+  { key: 'local-seng', label: 'SENG Raksmey', label_km: 'សេង រស្មី', sex: 'F', id: 'DOC-0182', last: 'SENG', first: 'Raksmey', dob: '1986-12-31', phone: '000 000 203', father: 'MEAS Visal', father_km: 'មាស វិសាល', fatherId: 'DOC-0183', fatherPhone: '000 000 603', married: 'yes', baby: 'SENG Malis', baby_km: 'សេង ម៉ាលីស', weight: '3260', commune: 1, village: 3, docStatus: 'EXPIRED' },
+  { key: 'local-mao', label: 'MAO Socheata', label_km: 'ម៉ៅ សុជាតា', sex: 'M', id: 'DOC-0001', last: 'MAO', first: 'Socheata', dob: '1980-01-01', phone: '000 000 204', father: 'YIM Dara', father_km: 'យឹម ដារ៉ា', fatherPhone: '000 000 604', married: 'yes', baby: 'MAO Sovan', baby_km: 'ម៉ៅ សុវណ្ណ', weight: '3380', commune: 0, village: 4, docStatus: 'LOST' },
 ];
 
-/** A sandbox person from /api/hospital/demo-mothers, turned into a form pre-fill. */
 const DEMO_BABY_NAMES = ['Dara', 'Sreyroth', 'Vireak', 'Malis', 'Sovan', 'Chanthou'];
+const DEMO_BABY_NAMES_KH = ['ដារ៉ា', 'ស្រីរ័ត្ន', 'វិរៈ', 'ម៉ាលីស', 'សុវណ្ណ', 'ចន្ទូ'];
+
 function fromSandbox(m: any, i: number): DemoMother {
+  const idx = i % DEMO_BABY_NAMES.length;
+  const surname = m.last_name;
+  const surnameKh = m.last_name_kh ?? '';
   return {
-    key: m.person_id, label: m.full_name, label_km: m.full_name_kh ?? undefined, id: m.national_id, first: m.first_name, last: m.last_name, dob: m.dob,
-    sex: m.baby?.sex ?? (i % 2 ? 'F' : 'M'), phone: `000 000 ${200 + i}`, father: m.father_name ?? '', fatherPhone: m.father_name ? `000 000 ${600 + i}` : '',
-    married: m.married, baby: m.baby?.name ?? `${m.last_name} ${DEMO_BABY_NAMES[i % DEMO_BABY_NAMES.length]}`, weight: String(2900 + i * 120), commune: i % 2, village: i,
-    sandbox: { person_id: m.person_id, document_status: m.document_status, idpoor: m.idpoor, married: m.married, area: m.sandbox_area }, docStatus: m.document_status,
+    key: m.person_id,
+    label: m.full_name,
+    label_km: m.full_name_kh ?? undefined,
+    id: m.national_id,
+    first: m.first_name,
+    last: m.last_name,
+    dob: m.dob,
+    sex: m.baby?.sex ?? (i % 2 ? 'F' : 'M'),
+    phone: `000 000 ${200 + i}`,
+    father: m.father_name ?? '',
+    father_km: m.father_name_kh ?? undefined,
+    fatherId: m.father_national_id ?? undefined,
+    fatherDob: m.father_dob ?? undefined,
+    motherIdAddress: m.mother_id_address ?? undefined,
+    fatherIdAddress: m.father_id_address ?? undefined,
+    fatherPhone: m.father_name ? `000 000 ${600 + i}` : '',
+    married: m.married,
+    baby: m.baby?.name ?? `${surname} ${DEMO_BABY_NAMES[idx]}`,
+    baby_km: m.baby?.name_kh ?? (surnameKh ? `${surnameKh} ${DEMO_BABY_NAMES_KH[idx]}` : undefined),
+    weight: String(2900 + i * 120),
+    commune: i % 2,
+    village: i,
+    sandbox: { person_id: m.person_id, document_status: m.document_status, idpoor: m.idpoor, married: m.married, area: m.sandbox_area },
+    docStatus: m.document_status,
   };
 }
 
-/** Feature C demo: a sandbox birth notice for an unregistered child, found through the father's ID. */
 function fromLinkedFamily(f: any, i: number): DemoMother {
   const mother = f.other_adult;
   return {
-    key: f.notice_id, fatherId: f.parent.sex === 'M' ? f.parent.national_id : undefined, bornOn: f.birth_date, noMotherId: !mother?.has_national_id,
-    label: `${f.parent.full_name} 🔗`, label_km: f.parent.full_name_kh ? `${f.parent.full_name_kh} 🔗` : undefined,
-    id: '', first: mother?.first_name ?? '', last: mother?.last_name ?? '', dob: mother?.dob ?? '', sex: f.child_sex, phone: '000 000 290',
-    father: f.parent.sex === 'M' ? f.parent.full_name : '', fatherPhone: '000 000 690', married: 'unknown', baby: f.child_name,
-    weight: '3050', commune: i % 2, village: 3,
+    key: f.notice_id,
+    fatherId: f.parent.sex === 'M' ? f.parent.national_id : undefined,
+    bornOn: f.birth_date,
+    noMotherId: !mother?.has_national_id,
+    label: `${f.parent.full_name} (Linked)`,
+    label_km: f.parent.full_name_kh ? `${f.parent.full_name_kh} (ភ្ជាប់)` : undefined,
+    id: '',
+    first: mother?.first_name ?? '',
+    last: mother?.last_name ?? '',
+    dob: mother?.dob ?? '',
+    sex: f.child_sex,
+    phone: '000 000 290',
+    father: f.parent.sex === 'M' ? f.parent.full_name : '',
+    father_km: f.parent.sex === 'M' ? (f.parent.full_name_kh ?? undefined) : undefined,
+    fatherPhone: '000 000 690',
+    married: 'unknown',
+    baby: f.child_name,
+    baby_km: f.child_name_kh ?? undefined,
+    weight: '3050',
+    commune: i % 2,
+    village: 3,
   };
 }
 
 type NoticeMatch = {
-  kind: 'link' | 'registered'; via: 'mother' | 'father'; notice_id: string; notice_status: string; child_id: string;
-  child_name: string | null; child_name_kh: string | null; child_sex: 'F' | 'M' | null; birth_date: string;
-  facility_name: string | null; application: { id: string; status: string } | null;
+  kind: 'link' | 'registered';
+  via: 'mother' | 'father';
+  notice_id: string;
+  notice_status: string;
+  child_id: string;
+  child_name: string | null;
+  child_name_kh: string | null;
+  child_sex: 'F' | 'M' | null;
+  birth_date: string;
+  facility_name: string | null;
+  application: { id: string; status: string } | null;
 };
 
-type IdentityCheck = { check_type: 'INFO'; score: number; incorrect_fields: string[]; matched: boolean; document_status: string | null; data_source: 'sandbox' | 'local' };
+type ParentLinkSpouse = {
+  full_name: string;
+  full_name_kh: string | null;
+  first_name_en?: string | null;
+  last_name_en?: string | null;
+  first_name_kh?: string | null;
+  last_name_kh?: string | null;
+  national_id: string | null;
+  dob: string | null;
+  address: string | null;
+  address_kh: string | null;
+};
+
+type ParentLinkHint = {
+  marriage: {
+    certificate_ref: string | null;
+    spouse: ParentLinkSpouse;
+  } | null;
+  unregistered_spouse: ParentLinkSpouse | null;
+  mother_address?: string | null;
+  mother_address_kh?: string | null;
+  father_address?: string | null;
+  father_address_kh?: string | null;
+};
+
+type IdentityCheck = {
+  check_type: 'INFO';
+  score: number;
+  incorrect_fields: string[];
+  matched: boolean;
+  document_status: string | null;
+  data_source: 'sandbox' | 'local';
+};
 type Village = { code: string; label: string; label_km?: string; commune_code: string };
 type Facility = { code: string; name: string; type: string; village_code: string; location: string | null };
 type Delivery = { agency: string; status: string; error: string | null };
@@ -100,8 +198,11 @@ function Deliveries({ items }: { items: Delivery[] }) {
     <div className="flex flex-wrap gap-1.5">
       {items.map((d) => {
         const agency = AGENCY_KEYS[d.agency] ? t(AGENCY_KEYS[d.agency]) : d.agency;
-        const status = d.status === 'failed' ? t('hospital.deliveryFailed')
-          : d.status === 'pending' ? t('hospital.deliveryPending') : d.status;
+        const status = d.status === 'failed'
+          ? t('hospital.deliveryFailed')
+          : d.status === 'pending'
+            ? t('hospital.deliveryPending')
+            : d.status;
         return (
           <span key={d.agency} title={d.error ? serviceError(lang, d.error) : undefined}>
             <Pill tone={d.status === 'delivered' ? 'green' : d.status === 'failed' ? 'red' : 'gray'}>
@@ -116,11 +217,15 @@ function Deliveries({ items }: { items: Delivery[] }) {
   );
 }
 
-/** 25 minutes ago, in Cambodian time (the form is always filled in ICT, whatever the browser's time zone). */
 const localNow = () => toKhLocalInput(Date.now() - 25 * 60_000);
 
-// The notice of live birth (Inter-Ministerial Prakas 4772, Praka 4 and Annex 1), plus the mother's national ID and the
-// marriage / acknowledgement questions this prototype adds.
+const splitFullName = (full: string | null | undefined): { last: string; first: string } => {
+  const parts = (full ?? '').trim().split(/\s+/).filter(Boolean);
+  return { last: parts[0] ?? '', first: parts.slice(1).join(' ') };
+};
+
+const joinNameParts = (last: string, first: string) => [last.trim(), first.trim()].filter(Boolean).join(' ');
+
 const emptyForm = () => ({
   place_of_birth_type: 'facility',
   place_of_birth_other: '',
@@ -130,11 +235,18 @@ const emptyForm = () => ({
   mother_national_id: '',
   mother_last_name: '',
   mother_first_name: '',
+  mother_last_name_kh: '',
+  mother_first_name_kh: '',
   mother_dob: '',
+  mother_id_address: '',
   mother_phone: '',
   village_code: '',
-  father_name: '',
+  father_last_name: '',
+  father_first_name: '',
+  father_last_name_kh: '',
+  father_first_name_kh: '',
   father_national_id: '',
+  father_id_address: '',
   father_phone: '',
   parents_married: '',
   paternity_acknowledged: false,
@@ -143,8 +255,10 @@ const emptyForm = () => ({
   weight_grams: '3100',
   birth_type: 'single',
   birth_type_other: '',
-  baby_name: '',
-  // Live birth record (Prakas 3068), asked here so the family does not have to go to the commune office.
+  baby_last_name: '',
+  baby_first_name: '',
+  baby_last_name_kh: '',
+  baby_first_name_kh: '',
   mother_place_of_birth: '',
   father_nationality: '',
   father_dob: '',
@@ -153,7 +267,6 @@ const emptyForm = () => ({
 });
 type Form = ReturnType<typeof emptyForm>;
 
-/** A row of equal buttons that behaves like radio inputs. */
 function Choice({ name, value, options, onChange }: { name: string; value: string; options: [string, string][]; onChange: (v: string) => void }) {
   return (
     <div role="radiogroup" className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-flow-col sm:auto-cols-fr sm:grid-cols-none">
@@ -161,10 +274,10 @@ function Choice({ name, value, options, onChange }: { name: string; value: strin
         <label
           key={v}
           className={cx(
-            'flex min-h-[44px] cursor-pointer items-center justify-center rounded-md border px-2 py-2 text-center text-sm font-semibold transition md:min-h-[40px]',
+            'flex min-h-[44px] cursor-pointer items-center justify-center rounded-lg border px-2.5 py-2 text-center text-sm font-semibold transition md:min-h-[40px]',
             value === v
               ? 'border-primary-500 bg-primary-50 text-primary-700 ring-1 ring-primary-500'
-              : 'border-[#E2E8F0] text-[#4A5568] hover:border-primary-300',
+              : 'border-[#E2E8F0] bg-white text-[#4A5568] hover:border-primary-300',
           )}
         >
           <input type="radio" name={name} className="sr-only" checked={value === v} onChange={() => onChange(v)} />
@@ -172,24 +285,6 @@ function Choice({ name, value, options, onChange }: { name: string; value: strin
         </label>
       ))}
     </div>
-  );
-}
-
-function SectionBlock({ n, title, aside, children }: { n: number; title: string; aside?: ReactNode; children: ReactNode }) {
-  return (
-    <fieldset className="min-w-0 border-t border-[#E2E8F0] pt-6 first:border-t-0 first:pt-0">
-      <legend className="sr-only">{title}</legend>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2.5 text-sm font-bold text-[#1d1d1f]">
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary-500 text-xs font-bold text-white">
-            {n}
-          </span>
-          {title}
-        </h3>
-        {aside}
-      </div>
-      {children}
-    </fieldset>
   );
 }
 
@@ -202,36 +297,10 @@ function newId() {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-/** Feature C: a sandbox MOH birth notice already names this parent. */
-function NoticePanel({ notice: n, bornAt, onUse }: { notice: NoticeMatch; bornAt: string; onUse: () => void }) {
-  const { t, label } = useI18n();
-  const child = label(n.child_name ?? n.child_id, n.child_name_kh ?? undefined);
-  const params = { notice: n.notice_id, child, date: n.birth_date, facility: n.facility_name ?? '—', via: t(n.via === 'father' ? 'hospital.viaFather' : 'hospital.viaMother') };
-  if (n.kind === 'link') {
-    return (
-      <div className="mb-4 rounded-lg border border-sky-200 bg-sky-50/60 p-3.5 text-sm">
-        <p className="font-semibold text-[#1d1d1f]">🔗 {t('hospital.noticeLinkTitle', params)} <SandboxTag /></p>
-        <p className="mt-1 text-xs text-[#4A5568]">{t('hospital.noticeLinkBody', params)}</p>
-        {n.application && <p className="mt-1 text-xs text-[#4A5568]">{t('hospital.noticeApplication', { id: n.application.id, status: n.application.status.toLowerCase().replace('_', ' ') })}</p>}
-        <Button type="button" variant="secondary" className="mt-2 text-xs" icon="check" onClick={onUse}>{t('hospital.noticeUse')}</Button>
-      </div>
-    );
-  }
-  const sameDay = bornAt.slice(0, 10) === n.birth_date;
-  return (
-    <div className="mb-4">
-      <Alert tone={sameDay ? 'amber' : 'gray'}>
-        {sameDay ? '⚠️ ' + t('hospital.noticeDuplicate', params) : 'ℹ️ ' + t('hospital.noticeSibling', params)} <SandboxTag />
-      </Alert>
-    </div>
-  );
-}
-
-// What each agency received, grouped by subject and in plain words (not the wire field names).
 const FIELD_GROUPS: [TranslationKey, string[]][] = [
-  ['field.group.baby', ['baby_ref', 'baby_name', 'baby_sex', 'born_at', 'baby_dob', 'birth_type', 'birth_type_other']],
-  ['field.group.mother', ['mother_national_id', 'mother_name', 'mother_dob', 'mother_id_verified', 'mother_phone']],
-  ['field.group.father', ['father_name', 'father_phone', 'parents_married', 'paternity_acknowledged']],
+  ['field.group.baby', ['baby_ref', 'baby_name', 'baby_name_kh', 'baby_sex', 'born_at', 'baby_dob', 'birth_type', 'birth_type_other']],
+  ['field.group.mother', ['mother_national_id', 'mother_name', 'mother_name_kh', 'mother_dob', 'mother_id_address', 'mother_id_verified', 'mother_phone']],
+  ['field.group.father', ['father_name', 'father_name_kh', 'father_national_id', 'father_id_address', 'father_phone', 'parents_married', 'paternity_acknowledged']],
   ['field.group.place', ['village_code', 'commune_code', 'place_of_birth_type', 'place_of_birth_other', 'place_village_code', 'facility_type', 'facility_code', 'facility_name', 'attendant_type', 'attendant_other']],
   ['field.group.record', ['event', 'birth_event_id', 'tracking_number', 'consent_given', 'sandbox_birth_notice_id', 'sandbox_child_id']],
 ];
@@ -266,38 +335,63 @@ function FieldsSent({ fields }: { fields: string[] }) {
             </div>
           </div>
         ))}
-        <p className="border-t border-[#E2E8F0] pt-1.5 text-[11px] text-[#596579]">🔒 {t('hospital.neverSent')}</p>
+        <p className="border-t border-[#E2E8F0] pt-1.5 text-[11px] text-[#596579]">{t('hospital.neverSent')}</p>
       </div>
     </details>
   );
 }
 
-/** The e-KYC answer: a match, which fields differ, or a card that cannot be used. Never the stored values. */
-function IdentityResult({ check }: { check: IdentityCheck }) {
-  const { t } = useI18n();
-  const fields = check.incorrect_fields.map((f) => t(`hospital.ekyc.${f}` as TranslationKey)).join(', ');
-  const tag = check.data_source === 'sandbox' ? <SandboxTag /> : <span className="ml-1 text-[11px] text-[#596579]">({t('common.localTag')})</span>;
-  const body = check.document_status === null
-    ? <Alert tone="amber">❌ {t('hospital.ekycNoRecord')}</Alert>
-    : check.matched
-      ? <Alert tone="green">✅ {t('hospital.ekycMatch')} {tag}</Alert>
-      : check.incorrect_fields.length
-        ? <Alert tone="red">❌ {t('hospital.ekycMismatch', { fields })} {tag}</Alert>
-        : <Alert tone="amber">⚠️ {t('hospital.ekycDocProblem', { status: t(`hospital.doc.${check.document_status}` as TranslationKey) })} {tag}</Alert>;
+function StepPill({
+  step,
+  active,
+  done,
+  title,
+  onSelect,
+}: {
+  step: WizardStep;
+  active: boolean;
+  done: boolean;
+  title: string;
+  onSelect: () => void;
+}) {
   return (
-    <div className="mt-2.5 space-y-1">
-      {body}
-      {check.document_status !== null && <p className="text-[11px] text-[#596579]">{t('hospital.ekycScore', { score: check.score.toFixed(2) })}</p>}
-    </div>
+    <button
+      type="button"
+      onClick={onSelect}
+      className={cx(
+        'flex min-h-[44px] flex-1 cursor-pointer items-center gap-2.5 rounded-xl border px-3.5 py-2 text-left transition',
+        active
+          ? 'border-primary-500 bg-primary-50 text-primary-800 ring-1 ring-primary-500'
+          : done
+            ? 'border-emerald-200 bg-emerald-50/50 text-[#1D1D1F] hover:border-emerald-300'
+            : 'border-[#E2E8F0] bg-white text-[#525B6B] hover:border-[#CBD5E1]',
+      )}
+    >
+      <span
+        className={cx(
+          'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold',
+          active
+            ? 'bg-primary-500 text-white'
+            : done
+              ? 'bg-emerald-600 text-white'
+              : 'bg-[#F1F5F9] text-[#4A5568]',
+        )}
+      >
+        {done && !active ? <Icon name="check" className="h-3.5 w-3.5" strokeWidth={2.6} /> : step}
+      </span>
+      <span className="min-w-0 truncate text-xs font-bold sm:text-sm">{title}</span>
+    </button>
   );
 }
 
 function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => void }) {
   const { t, label, lang } = useI18n();
   const demo = useDemo();
+  const [step, setStep] = useState<WizardStep>(1);
   const [form, setForm] = useState(emptyForm);
   const [submission, setSubmission] = useState(newId);
   const [identity, setIdentity] = useState<IdentityCheck>();
+  const [parentLink, setParentLink] = useState<ParentLinkHint | null>(null);
   const [mothers, setMothers] = useState<DemoMother[]>(LOCAL_DEMO_MOTHERS);
   const [source, setSource] = useState<DataSourceInfo>();
   const [notice, setNotice] = useState<NoticeMatch | null>();
@@ -306,6 +400,7 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
   const [demoCommunes, setDemoCommunes] = useState<string[]>([]);
   const [facility, setFacility] = useState<Facility>();
   const [current, setCurrent] = useState<string>();
+  const [stepError, setStepError] = useState('');
   const { busy, error, run } = useAction();
 
   useEffect(() => {
@@ -318,7 +413,6 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
     });
   }, [run]);
 
-  // Demo mothers: real (fictional) people from the CamDX sandbox when it is on; our own seed otherwise.
   const [mothersReady, setMothersReady] = useState(false);
   useEffect(() => {
     if (!demo.demo) return;
@@ -336,42 +430,92 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
     [villages, label],
   );
 
-  const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
+  const villageLabelFor = useCallback(
+    (code: string) => {
+      const v = villages.find((x) => x.code === code);
+      return v ? label(v.label, v.label_km) : '';
+    },
+    [villages, label],
+  );
 
-  // e-KYC: we send what the mother told us and get back only a score and the fields that differ.
-  // Its own busy/error state, shown right under the button (not at the bottom of the form).
+  const set = (patch: Partial<Form>) => {
+    setStepError('');
+    setForm((f) => ({ ...f, ...patch }));
+  };
+
+  const lookupParentLink = useCallback(
+    (motherId: string | null, fatherId?: string | null) => {
+      const ok = (v: string | null | undefined) => !!v && /^(\d{9,12}|DOC-\d{4,6})$/.test(v);
+      if (!ok(motherId) && !ok(fatherId)) {
+        if (!ok(motherId)) setParentLink(null);
+        return;
+      }
+      api<ParentLinkHint>('/api/hospital/parent-links', {
+        csrf: session.csrf,
+        body: {
+          mother_national_id: ok(motherId) ? motherId : null,
+          father_national_id: ok(fatherId) ? fatherId : null,
+        },
+      })
+        .then((res) => {
+          setParentLink(res.marriage || res.unregistered_spouse ? res : null);
+          setForm((prev) => ({
+            ...prev,
+            mother_id_address: prev.mother_id_address || res.mother_address || '',
+            father_id_address: prev.father_id_address || res.father_address || '',
+          }));
+        })
+        .catch(() => {});
+    },
+    [session.csrf],
+  );
+
   const [verifying, setVerifying] = useState(false);
   const [verifyNote, setVerifyNote] = useState('');
   const verifyId = useCallback(
-    async (claim: { national_id: string; first_name: string; last_name: string; dob: string }) => {
+    async (claim: { national_id: string; first_name: string; last_name: string; dob: string }, fatherId?: string) => {
       setVerifying(true);
       setVerifyNote('');
       setIdentity(undefined);
       try {
         setIdentity(await api('/api/hospital/verify-mother', { csrf: session.csrf, body: claim }));
+        lookupParentLink(claim.national_id, fatherId ?? null);
       } catch (e) {
         setVerifyNote(e instanceof Error ? serviceError(lang, e.message, e instanceof ApiError ? e.status : undefined) : '');
       } finally {
         setVerifying(false);
       }
     },
-    [session.csrf, lang],
+    [session.csrf, lang, lookupParentLink],
   );
-  // Feature C: is there a sandbox MOH birth notice for this mother (or the father)? Link to it instead of a new person.
+
   const lookupNotice = useCallback(
     (motherId: string, fatherId: string) => {
       const ok = (v: string) => /^(\d{9,12}|DOC-\d{4,6})$/.test(v);
       if (!ok(motherId) && !ok(fatherId)) return setNotice(undefined);
-      api('/api/hospital/birth-notice-lookup', { csrf: session.csrf, body: { mother_national_id: ok(motherId) ? motherId : null, father_national_id: ok(fatherId) ? fatherId : null } })
+      api('/api/hospital/birth-notice-lookup', {
+        csrf: session.csrf,
+        body: { mother_national_id: ok(motherId) ? motherId : null, father_national_id: ok(fatherId) ? fatherId : null },
+      })
         .then((data) => setNotice(data.match))
         .catch(() => setNotice(undefined));
     },
     [session.csrf],
   );
-  const applyNotice = (n: NoticeMatch) =>
-    set({ baby_name: n.child_name ?? form.baby_name, baby_sex: n.child_sex ?? form.baby_sex, born_at: `${n.birth_date}T09:00` });
 
-  // Clicking with something missing says what is missing, instead of a disabled button that does nothing.
+  const applyNotice = (n: NoticeMatch) => {
+    const baby = splitFullName(n.child_name);
+    const babyKh = splitFullName(n.child_name_kh);
+    set({
+      baby_last_name: baby.last || form.baby_last_name,
+      baby_first_name: baby.first || form.baby_first_name,
+      baby_last_name_kh: babyKh.last || form.baby_last_name_kh,
+      baby_first_name_kh: babyKh.first || form.baby_first_name_kh,
+      baby_sex: n.child_sex ?? form.baby_sex,
+      born_at: `${n.birth_date}T09:00`,
+    });
+  };
+
   const onVerify = () => {
     const missing = [
       !/^(\d{9,12}|DOC-\d{4,6})$/.test(form.mother_national_id) && t('hospital.ekyc.national_id'),
@@ -383,9 +527,13 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
       setIdentity(undefined);
       return setVerifyNote(t('hospital.ekycMissing', { fields: missing.join(', ') }));
     }
-    void verifyId({ national_id: form.mother_national_id, first_name: form.mother_first_name, last_name: form.mother_last_name, dob: form.mother_dob });
+    void verifyId(
+      { national_id: form.mother_national_id, first_name: form.mother_first_name, last_name: form.mother_last_name, dob: form.mother_dob },
+      form.father_national_id,
+    );
     lookupNotice(form.mother_national_id, form.father_national_id);
   };
+
   const editedMother = () => {
     setIdentity(undefined);
     setVerifyNote('');
@@ -394,32 +542,54 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
   const fill = useCallback(
     (m: DemoMother) => {
       const inCommune = villages.filter((v) => v.commune_code === demoCommunes[m.commune]);
+      const chosenVillage = inCommune[m.village % inCommune.length];
+      const fallbackVillageAddr = chosenVillage ? `${chosenVillage.label}, Cambodia` : '';
       setIdentity(undefined);
       setVerifyNote('');
       setNotice(undefined);
+      setParentLink(null);
+      setStepError('');
       setCurrent(m.key);
+      setStep(1);
+      const motherKh = splitFullName(m.label_km?.replace(' (ភ្ជាប់)', ''));
+      const father = splitFullName(m.father);
+      const fatherKh = splitFullName(m.father_km);
+      const baby = splitFullName(m.baby);
+      const babyKh = splitFullName(m.baby_km);
       setForm({
         ...emptyForm(),
         mother_national_id: m.id,
         mother_last_name: m.last,
         mother_first_name: m.first,
+        mother_last_name_kh: motherKh.last,
+        mother_first_name_kh: motherKh.first,
         mother_dob: m.dob,
+        mother_id_address: m.motherIdAddress ?? fallbackVillageAddr,
         mother_phone: m.phone,
-        father_name: m.father,
+        father_last_name: father.last,
+        father_first_name: father.first,
+        father_last_name_kh: fatherKh.last,
+        father_first_name_kh: fatherKh.first,
         father_national_id: m.fatherId ?? '',
+        father_id_address: m.father ? (m.fatherIdAddress ?? fallbackVillageAddr) : '',
+        father_dob: m.fatherDob ?? '',
         father_phone: m.fatherPhone,
         father_nationality: m.father ? 'khmer' : '',
         parents_married: m.married,
         born_at: m.bornOn ? `${m.bornOn}T09:00` : localNow(),
-        baby_name: m.baby,
+        baby_last_name: baby.last,
+        baby_first_name: baby.first,
+        baby_last_name_kh: babyKh.last,
+        baby_first_name_kh: babyKh.first,
         baby_sex: m.sex,
         weight_grams: m.weight,
-        village_code: inCommune[m.village % inCommune.length]?.code ?? '',
+        village_code: chosenVillage?.code ?? '',
       });
-      if (m.id) void verifyId({ national_id: m.id, first_name: m.first, last_name: m.last, dob: m.dob });
+      if (m.id) void verifyId({ national_id: m.id, first_name: m.first, last_name: m.last, dob: m.dob }, m.fatherId);
+      else if (m.fatherId) lookupParentLink(null, m.fatherId);
       lookupNotice(m.id, m.fatherId ?? '');
     },
-    [villages, demoCommunes, verifyId, lookupNotice],
+    [villages, demoCommunes, verifyId, lookupNotice, lookupParentLink],
   );
 
   const started = useRef(false);
@@ -430,41 +600,91 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
   }, [demo.demo, villages, mothersReady, mothers, fill]);
   const currentMother = mothers.find((m) => m.key === current);
 
-  // Twin-aware duplicate check: the server answers 409 when this mother already has a baby within 24 hours that the
-  // birth type does not explain. The nurse can confirm it is a different baby and send again.
   const [duplicate, setDuplicate] = useState(false);
+
+  const step1Done =
+    /^(\d{9,12}|DOC-\d{4,6})$/.test(form.mother_national_id) &&
+    form.mother_last_name.trim().length > 0 &&
+    form.mother_first_name.trim().length > 0 &&
+    Boolean(form.village_code);
+
+  const step2Done =
+    Boolean(form.born_at) &&
+    Number(form.weight_grams) >= 300 &&
+    (form.place_of_birth_type === 'facility' || Boolean(form.place_village_code));
+
   const submit = (e?: FormEvent, confirmDifferent = false) => {
     e?.preventDefault();
+    setStepError('');
+    if (!step1Done) {
+      setStep(1);
+      setStepError(t('hospital.step1Incomplete'));
+      return;
+    }
+    if (!step2Done) {
+      setStep(2);
+      setStepError(t('hospital.step2Incomplete'));
+      return;
+    }
+    if (!form.consent_given) {
+      setStep(3);
+      setStepError(t('hospital.consentRequired'));
+      return;
+    }
+
     void run('send', async () => {
+      const composedBabyName = joinNameParts(form.baby_last_name, form.baby_first_name) || null;
+      const composedBabyNameKh = joinNameParts(form.baby_last_name_kh, form.baby_first_name_kh) || null;
+      const composedMotherNameKh = joinNameParts(form.mother_last_name_kh, form.mother_first_name_kh) || null;
+      const composedFatherName = joinNameParts(form.father_last_name, form.father_first_name) || null;
+      const composedFatherNameKh = joinNameParts(form.father_last_name_kh, form.father_first_name_kh) || null;
+      const {
+        baby_last_name: _bl,
+        baby_first_name: _bf,
+        baby_last_name_kh: _blk,
+        baby_first_name_kh: _bfk,
+        mother_last_name_kh: _mlk,
+        mother_first_name_kh: _mfk,
+        father_last_name: _fl,
+        father_first_name: _ff,
+        father_last_name_kh: _flk,
+        father_first_name_kh: _ffk,
+        ...payloadFields
+      } = form;
       let data: any;
       try {
         data = await api('/api/hospital/births', {
-        csrf: session.csrf,
-        body: {
-          ...form,
-          submission_id: submission,
-          born_at: fromKhLocalInput(form.born_at),
-          weight_grams: Number(form.weight_grams),
-          baby_name: form.baby_name.trim() || null,
-          father_name: form.father_name.trim() || null,
-          father_national_id: (form.father_name.trim() && form.father_national_id) || null,
-          mother_phone: form.mother_phone.trim() || null,
-          mother_place_of_birth: form.mother_place_of_birth.trim() || null,
-          father_nationality: (form.father_name.trim() && form.father_nationality) || null,
-          father_dob: (form.father_name.trim() && form.father_dob) || null,
-          father_place_of_birth: (form.father_name.trim() && form.father_place_of_birth.trim()) || null,
-          not_duplicate: confirmDifferent,
-          mother_first_name: form.mother_first_name.trim(),
-          mother_last_name: form.mother_last_name.trim(),
-          mother_dob: form.mother_dob || null,
-          father_phone: (form.father_name.trim() && form.father_phone.trim()) || null,
-          place_village_code: form.place_of_birth_type === 'facility' ? null : form.place_village_code || null,
-          place_of_birth_other: form.place_of_birth_type === 'other' ? form.place_of_birth_other.trim() : null,
-          attendant_other: form.attendant_type === 'other' ? form.attendant_other.trim() : null,
-          birth_type_other: form.birth_type === 'other' ? form.birth_type_other.trim() : null,
-          parents_married: form.parents_married === 'yes' ? true : form.parents_married === 'no' ? false : null,
-          paternity_acknowledged: form.parents_married === 'no' && !!form.father_name.trim() && form.paternity_acknowledged,
-        },
+          csrf: session.csrf,
+          body: {
+            ...payloadFields,
+            submission_id: submission,
+            born_at: fromKhLocalInput(form.born_at),
+            weight_grams: Number(form.weight_grams),
+            baby_name: composedBabyName,
+            baby_name_kh: composedBabyNameKh,
+            mother_name_kh: composedMotherNameKh,
+            mother_id_address: form.mother_id_address.trim() || null,
+            father_name: composedFatherName,
+            father_name_kh: (composedFatherName && composedFatherNameKh) || null,
+            father_national_id: (composedFatherName && form.father_national_id) || null,
+            father_id_address: (composedFatherName && form.father_id_address.trim()) || null,
+            mother_phone: form.mother_phone.trim() || null,
+            mother_place_of_birth: form.mother_place_of_birth.trim() || null,
+            father_nationality: (composedFatherName && form.father_nationality) || null,
+            father_dob: (composedFatherName && form.father_dob) || null,
+            father_place_of_birth: (composedFatherName && form.father_place_of_birth.trim()) || null,
+            not_duplicate: confirmDifferent,
+            mother_first_name: form.mother_first_name.trim(),
+            mother_last_name: form.mother_last_name.trim(),
+            mother_dob: form.mother_dob || null,
+            father_phone: (composedFatherName && form.father_phone.trim()) || null,
+            place_village_code: form.place_of_birth_type === 'facility' ? null : form.place_village_code || null,
+            place_of_birth_other: form.place_of_birth_type === 'other' ? form.place_of_birth_other.trim() : null,
+            attendant_other: form.attendant_type === 'other' ? form.attendant_other.trim() : null,
+            birth_type_other: form.birth_type === 'other' ? form.birth_type_other.trim() : null,
+            parents_married: form.parents_married === 'yes' ? true : form.parents_married === 'no' ? false : null,
+            paternity_acknowledged: form.parents_married === 'no' && !!composedFatherName && form.paternity_acknowledged,
+          },
         });
       } catch (err) {
         if (err instanceof ApiError && err.status === 409 && /^possible duplicate/.test(err.message)) return setDuplicate(true);
@@ -474,11 +694,12 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
       setResult(data);
       setSubmission(newId());
       onSent();
-      // Start the next birth from an empty form; the receipt stays on top. A demo mother is one tap away above the form.
       setForm(emptyForm());
       setIdentity(undefined);
       setNotice(undefined);
+      setParentLink(null);
       setCurrent(undefined);
+      setStep(1);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   };
@@ -490,10 +711,13 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
       onSent();
     });
 
-  const prefilled = !!current;
+  const linkedSpouse = parentLink?.marriage?.spouse ?? parentLink?.unregistered_spouse;
+  const fatherFullName = joinNameParts(form.father_last_name, form.father_first_name);
+  const spouseAlreadyLinked = !!(linkedSpouse && fatherFullName === linkedSpouse.full_name);
 
   return (
     <div className="w-full space-y-5">
+      {/* Delivery Receipt View */}
       {result && (
         <Card
           title={
@@ -501,9 +725,8 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
               {t('hospital.recordedAs')}
               <span className="rounded bg-primary-50 px-2 py-0.5 font-mono text-sm text-primary-700">{result.baby_ref}</span>
               {result.tracking_number && (
-                <span className="flex items-center gap-2 text-sm font-normal text-[#4A5568]">
+                <span className="text-sm font-normal text-[#4A5568]">
                   · {t('reg.trackingNo')} <span className="font-mono font-semibold text-[#1d1d1f]">{result.tracking_number}</span>
-                  <LegalBasis refs={LEGAL.trackingNumber} />
                 </span>
               )}
             </span>
@@ -519,7 +742,7 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
             {!result.mother_id_verified && <Alert tone="amber">{t('hospital.manualCheckWarn')}</Alert>}
             {result.linked && (
               <Alert tone="blue">
-                🔗 {t('hospital.linkedReceipt', { notice: result.linked.notice_id, child: result.linked.child_id })} <SandboxTag />
+                {t('hospital.linkedReceipt', { notice: result.linked.notice_id, child: result.linked.child_id })}
               </Alert>
             )}
             <div className="grid gap-3">
@@ -563,153 +786,149 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
         </Card>
       )}
 
-      <Card
-        title={t('hospital.formTitle')}
-        icon="baby"
-        action={
-          <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#596579]">
-            <span className="mr-1 font-semibold">{t('hospital.demoMother')}</span>
-            {mothers[0]?.sandbox && <SandboxTag />}
-            <DataSourceBadge info={source} />
-            {mothers.map((m) => (
-              <button
-                key={m.key}
-                type="button"
-                onClick={() => fill(m)}
-                title={m.sandbox ? `${m.sandbox.person_id} · ${t('hospital.demoFromSandbox')}` : m.fatherId ? t('hospital.demoLinkedHint') : undefined}
-                className={cx(
-                  'min-h-[32px] cursor-pointer rounded-full border px-3 py-1 font-semibold transition',
-                  current === m.key
-                    ? 'border-primary-500 bg-primary-500 text-white'
-                    : 'border-[#E2E8F0] bg-[#f8fafc] text-[#4A5568] hover:border-primary-500 hover:text-primary-500',
-                )}
-              >
-                {label(m.label, m.label_km)}
-                {m.docStatus && m.docStatus !== 'VALID' && <span className="ml-1">⚠️</span>}
-              </button>
-            ))}
+      {/* Calm Facility Strip + Single Compact Demo Dropdown */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2E8F0] bg-white px-4 py-3.5 shadow-2xs sm:px-5">
+        <div className="flex flex-wrap items-center gap-2.5 text-sm">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-600">
+            <Icon name="hospital" className="h-4 w-4" />
+          </span>
+          <div>
+            <p className="font-bold text-[#1D1D1F]">{facility ? label(facility.name) : '…'}</p>
+            <p className="flex items-center gap-1.5 text-xs text-[#525B6B]">
+              <span className="font-mono font-semibold">{facility?.code ?? '…'}</span>
+              <span>·</span>
+              <span>{facility ? t(facility.type === 'private' ? 'hn.facility.private' : 'hn.facility.public') : ''}</span>
+            </p>
           </div>
-        }
-      >
-        <form onSubmit={submit} className="min-w-0 space-y-6">
-          <SectionBlock n={1} title={t('hn.stepFacility')} aside={<LegalBasis refs={LEGAL.noticeFields} />}>
-            <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="min-w-0">
-                <span className="label">{t('hn.facilityType')}</span>
-                <p className="field flex items-center bg-[#f2f2f2]">
-                  {facility ? t(facility.type === 'private' ? 'hn.facility.private' : 'hn.facility.public') : '…'}
-                </p>
-              </div>
-              <div className="min-w-0">
-                <span className="label">{t('hn.facilityCode')}</span>
-                <p className="field flex items-center bg-[#f2f2f2] font-mono">{facility?.code ?? '…'}</p>
-              </div>
-              <div className="min-w-0 sm:col-span-2">
-                <span className="label">{t('hn.placeType')}</span>
-                <Choice
-                  name="place"
-                  value={form.place_of_birth_type}
-                  onChange={(v) => set({ place_of_birth_type: v })}
-                  options={[['facility', t('hn.place.facility')], ['home', t('hn.place.home')], ['other', t('hn.place.other')]]}
-                />
-              </div>
-              {form.place_of_birth_type === 'facility' ? (
-                <p className="text-sm text-[#4A5568] sm:col-span-2">
-                  <span className="font-semibold">{t('hn.placeOfBirth')}:</span> {facility ? `${label(facility.name)} — ${facility.location ?? ''}` : '…'}
-                </p>
-              ) : (
-                <>
-                  {form.place_of_birth_type === 'other' && (
-                    <label className="label min-w-0 sm:col-span-2">
-                      {t('hn.placeOther')}
-                      <input className="field" required minLength={2} maxLength={60} value={form.place_of_birth_other} onChange={(e) => set({ place_of_birth_other: e.target.value })} />
-                    </label>
-                  )}
-                  <div className="min-w-0 sm:col-span-2">
-                    <span className="label">{t('hn.placeVillage')}</span>
-                    <Select
-                      value={form.place_village_code}
-                      onChange={(code) => set({ place_village_code: code })}
-                      options={villageOptions}
-                      searchable
-                      required
-                      placeholder={t('hospital.chooseVillage')}
-                      searchPlaceholder={t('hospital.searchVillage')}
-                      ariaLabel={t('hn.placeVillage')}
-                    />
-                  </div>
-                </>
-              )}
-              <div className="min-w-0 sm:col-span-2">
-                <span className="label">{t('hn.attendant')}</span>
-                <Choice
-                  name="attendant"
-                  value={form.attendant_type}
-                  onChange={(v) => set({ attendant_type: v })}
-                  options={[['surgeon', t('hn.att.surgeon')], ['doctor', t('hn.att.doctor')], ['midwife', t('hn.att.midwife')], ['other', t('hn.att.other')]]}
-                />
-              </div>
-              {form.attendant_type === 'other' && (
-                <label className="label min-w-0 sm:col-span-2">
-                  {t('hn.describe')}
-                  <input className="field" required minLength={2} maxLength={60} value={form.attendant_other} onChange={(e) => set({ attendant_other: e.target.value })} />
-                </label>
-              )}
-            </div>
-          </SectionBlock>
+        </div>
 
-          <SectionBlock n={2} title={t('hospital.stepMother')} aside={prefilled && <Prefilled />}>
+        <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">
+          {demo.demo && mothers.length > 0 && (
+            <div className="w-full sm:w-64">
+              <Select
+                value={current ?? ''}
+                onChange={(key) => {
+                  const found = mothers.find((m) => m.key === key);
+                  if (found) fill(found);
+                }}
+                options={mothers.map((m) => ({
+                  value: m.key,
+                  label: `${m.label_km ? `${m.label_km} · ` : ''}${m.label}${m.docStatus && m.docStatus !== 'VALID' ? ' ⚠️' : ''}`,
+                  sublabel: m.id || m.fatherId || undefined,
+                }))}
+                placeholder={t('hospital.demoMother')}
+                ariaLabel={t('hospital.demoMother')}
+              />
+            </div>
+          )}
+          <DataSourceBadge info={source} />
+        </div>
+      </div>
+
+      {/* 3-Step Guided Wizard Bar */}
+      <nav aria-label={t('hospital.wizardAria')} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <StepPill step={1} active={step === 1} done={step1Done} title={t('hospital.cardMother')} onSelect={() => setStep(1)} />
+        <StepPill step={2} active={step === 2} done={step2Done} title={t('hospital.cardBaby')} onSelect={() => setStep(2)} />
+        <StepPill step={3} active={step === 3} done={form.consent_given} title={t('hospital.cardFather')} onSelect={() => setStep(3)} />
+      </nav>
+
+      {/* Focused Single-Step Card */}
+      <form onSubmit={submit} noValidate className="min-w-0 space-y-5">
+        {stepError && <Alert tone="amber">{stepError}</Alert>}
+
+        {step === 1 && (
+          <Card
+            title={t('hospital.cardMother')}
+            subtitle={t('hospital.cardMotherSub')}
+            icon="mother"
+            action={<LegalBasis refs={LEGAL.noticeFields} />}
+          >
             <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="min-w-0 sm:col-span-2">
-                <label className="label" htmlFor="nid">
+                <label className="label min-w-0">
                   {t('hospital.nationalId')} <span className="hint">· {t('hn.notOnNotice')}</span>
                 </label>
-                <p className="mt-0.5 text-xs text-[#596579]">{t('hn.idNote')}</p>
-                <input
-                  id="nid"
-                  className="field font-mono tracking-wider"
-                  autoComplete="off"
-                  pattern="(\d{9,12}|DOC-\d{4,6})"
-                  title={t('hospital.nationalIdHint')}
-                  placeholder={t('hospital.nationalIdHint')}
-                  required
-                  value={form.mother_national_id}
-                  onChange={(e) => {
-                    set({ mother_national_id: e.target.value.toUpperCase().replace(/[^\dDOC-]/g, '').slice(0, 12) });
-                    editedMother();
-                    setCurrent(undefined);
-                  }}
-                />
-                {currentMother?.noMotherId && !form.mother_national_id && <div className="mt-2"><Alert tone="amber">{t('hospital.demoNoMotherId')}</Alert></div>}
+                <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+                  <input
+                    id="nid"
+                    className="field !mt-0 font-mono tracking-wider sm:flex-1"
+                    autoComplete="off"
+                    pattern="(\d{9,12}|DOC-\d{4,6})"
+                    placeholder="DOC-0184"
+                    value={form.mother_national_id}
+                    onChange={(e) => {
+                      set({ mother_national_id: e.target.value.toUpperCase().replace(/[^\dDOC-]/g, '').slice(0, 12) });
+                      editedMother();
+                      setCurrent(undefined);
+                    }}
+                    onBlur={() => lookupParentLink(form.mother_national_id, form.father_national_id)}
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    icon={identity?.matched ? 'check' : identity ? 'alert' : 'shield'}
+                    busy={verifying}
+                    onClick={onVerify}
+                    className={cx(
+                      'max-w-full shrink-0 !min-h-[44px] whitespace-normal text-center sm:px-5',
+                      identity?.matched && '!border-emerald-300 !bg-emerald-50 !text-emerald-800 hover:!bg-emerald-100',
+                      identity && !identity.matched && '!border-amber-300 !bg-amber-50 !text-amber-900 hover:!bg-amber-100',
+                    )}
+                  >
+                    {verifying
+                      ? t('hospital.verifyingShort')
+                      : identity?.matched
+                        ? t('hospital.verifiedMatchShort')
+                        : identity
+                          ? identity.document_status === null
+                            ? t('hospital.verifyNoRecordShort')
+                            : identity.incorrect_fields.length
+                              ? t('hospital.ekycMismatch', {
+                                  fields: identity.incorrect_fields.map((f) => t(`hospital.ekyc.${f}` as TranslationKey)).join(', '),
+                                })
+                              : t('hospital.verifyDocShort', { status: t(`hospital.doc.${identity.document_status}` as TranslationKey) })
+                          : t('hospital.verifyId')}
+                  </Button>
+                </div>
               </div>
+
+              {currentMother?.noMotherId && !form.mother_national_id && (
+                <div className="sm:col-span-2"><Alert tone="amber">{t('hospital.demoNoMotherId')}</Alert></div>
+              )}
+
+              <label className="label min-w-0">
+                {t('hospital.motherLastNameKh')}
+                <input className="field" maxLength={30} placeholder="ទេព" value={form.mother_last_name_kh} onChange={(e) => set({ mother_last_name_kh: e.target.value })} />
+              </label>
+              <label className="label min-w-0">
+                {t('hospital.motherFirstNameKh')}
+                <input className="field" maxLength={30} placeholder="សុជាតា" value={form.mother_first_name_kh} onChange={(e) => set({ mother_first_name_kh: e.target.value })} />
+              </label>
 
               <label className="label min-w-0">
                 {t('hospital.motherLastName')}
-                <input className="field" required maxLength={40} value={form.mother_last_name} onChange={(e) => { set({ mother_last_name: e.target.value }); editedMother(); }} />
+                <input className="field" maxLength={40} placeholder="TEP" value={form.mother_last_name} onChange={(e) => { set({ mother_last_name: e.target.value }); editedMother(); }} />
               </label>
               <label className="label min-w-0">
                 {t('hospital.motherFirstName')}
-                <input className="field" required maxLength={40} value={form.mother_first_name} onChange={(e) => { set({ mother_first_name: e.target.value }); editedMother(); }} />
+                <input className="field" maxLength={40} placeholder="Socheata" value={form.mother_first_name} onChange={(e) => { set({ mother_first_name: e.target.value }); editedMother(); }} />
               </label>
-              <div className="min-w-0">
+
+              <div className="min-w-0 sm:col-span-2">
                 <span className="label">{t('hospital.motherDob')}</span>
                 <DatePicker value={form.mother_dob} onChange={(v) => { set({ mother_dob: v }); editedMother(); }} ariaLabel={t('hospital.motherDob')} />
               </div>
 
-              <label className="label min-w-0">
-                {t('hn.motherPhone')}
-                <input className="field" inputMode="tel" maxLength={20} value={form.mother_phone} onChange={(e) => set({ mother_phone: e.target.value })} />
+              <label className="label min-w-0 sm:col-span-2">
+                {t('hospital.motherIdAddress')} <span className="hint">{t('hospital.idAddressHint')}</span>
+                <input
+                  className="field"
+                  maxLength={180}
+                  placeholder="Veal Vong, Prampir Meakkakra, Phnom Penh, Cambodia"
+                  value={form.mother_id_address}
+                  onChange={(e) => set({ mother_id_address: e.target.value })}
+                />
               </label>
-
-              {/* e-KYC: one large button under the four fields it checks. */}
-              <div className="min-w-0 sm:col-span-2">
-                <Button variant="primary" className="w-full !min-h-[48px]" icon="shield" busy={verifying} onClick={onVerify}>
-                  {verifying ? t('hospital.verifying') : t('hospital.verifyId')}
-                </Button>
-                <p className="mt-1.5 text-center text-xs text-[#596579]">{t('hospital.ekycNeedsAll')}</p>
-                {verifyNote && <div className="mt-2"><Alert tone="amber">{verifyNote}</Alert></div>}
-                {identity && <IdentityResult check={identity} />}
-              </div>
 
               <div className="min-w-0 sm:col-span-2">
                 <span className="label">{t('hn.residence')}</span>
@@ -718,150 +937,125 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                   onChange={(code) => set({ village_code: code })}
                   options={villageOptions}
                   searchable
-                  required
                   placeholder={t('hospital.chooseVillage')}
                   searchPlaceholder={t('hospital.searchVillage')}
                   ariaLabel={t('hn.residence')}
                 />
-                {currentMother?.sandbox?.area && (
-                  <p className="mt-1.5 text-xs text-[#596579]">
-                    {t('hospital.sandboxArea', { area: currentMother.sandbox.area })} <SandboxTag />
-                  </p>
-                )}
               </div>
-              <label className="label min-w-0 sm:col-span-2">
-                {t('rec.motherPlace')} <span className="hint">· {t('hospital.recordHint')}</span>
-                <input className="field" maxLength={100} value={form.mother_place_of_birth} onChange={(e) => set({ mother_place_of_birth: e.target.value })} />
-              </label>
-            </div>
-          </SectionBlock>
 
-          <SectionBlock n={3} title={t('hn.stepFather')} aside={prefilled && <Prefilled />}>
-            <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
-              <label className="label min-w-0">
-                {t('hospital.fatherName')} <span className="hint">{t('hospital.optional')}</span>
-                <input className="field" value={form.father_name} onChange={(e) => set({ father_name: e.target.value })} />
-              </label>
-              <label className="label min-w-0">
-                {t('hn.fatherPhone')} <span className="hint">{t('hospital.optional')}</span>
-                <input
-                  className="field"
-                  inputMode="tel"
-                  maxLength={20}
-                  disabled={!form.father_name.trim()}
-                  value={form.father_phone}
-                  onChange={(e) => set({ father_phone: e.target.value })}
-                />
-              </label>
-              <label className="label min-w-0 sm:col-span-2">
-                {t('hospital.fatherId')} <span className="hint">{t('hospital.optional')} · {t('hospital.fatherIdHint')}</span>
-                <input
-                  className="field font-mono tracking-wider"
-                  autoComplete="off"
-                  disabled={!form.father_name.trim()}
-                  pattern="(\d{9,12}|DOC-\d{4,6})"
-                  title={t('hospital.nationalIdHint')}
-                  value={form.father_national_id}
-                  onChange={(e) => set({ father_national_id: e.target.value.toUpperCase().replace(/[^\dDOC-]/g, '').slice(0, 12) })}
-                  onBlur={() => lookupNotice(form.mother_national_id, form.father_national_id)}
-                />
-              </label>
-              {/* Live birth record details about the father: only when he is named. */}
-              {form.father_name.trim() && (
-                <>
-                  <div className="min-w-0 sm:col-span-2">
-                    <span className="label">
-                      {t('rec.fatherNationality')} <span className="hint">· {t('hospital.recordHint')}</span>
-                    </span>
-                    <Choice
-                      name="father_nationality"
-                      value={form.father_nationality}
-                      onChange={(v) => set({ father_nationality: v })}
-                      options={[['khmer', t('rec.nat.khmer')], ['undetermined', t('rec.nat.undetermined')]]}
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <span className="label">{t('rec.fatherDob')}</span>
-                    <DatePicker value={form.father_dob} onChange={(v) => set({ father_dob: v })} ariaLabel={t('rec.fatherDob')} />
-                  </div>
-                  <label className="label min-w-0">
-                    {t('rec.fatherPlace')}
-                    <input className="field" maxLength={100} value={form.father_place_of_birth} onChange={(e) => set({ father_place_of_birth: e.target.value })} />
-                  </label>
-                </>
-              )}
-              <div className="min-w-0 sm:col-span-2">
-                <span className="label">
-                  {t('hn.married')} <span className="hint">· {t('hn.notOnNotice')}</span>
-                </span>
-                <Choice
-                  name="married"
-                  value={form.parents_married}
-                  onChange={(v) => set({ parents_married: v, paternity_acknowledged: false })}
-                  options={[['yes', t('hn.yes')], ['no', t('hn.no')], ['unknown', t('hn.unknown')]]}
-                />
-              </div>
-              {form.parents_married === 'no' && (
-                <div className="min-w-0 sm:col-span-2">
-                  {form.father_name.trim() ? (
-                    <Checkbox
-                      checked={form.paternity_acknowledged}
-                      onChange={(checked) => set({ paternity_acknowledged: checked })}
-                      className="rounded-lg border border-[#E2E8F0] p-3.5"
-                    >
-                      <span>
-                        <strong>{t('hn.ack', { father: form.father_name.trim() })}</strong>
-                        <span className="mt-0.5 block text-xs text-[#596579]">
-                          {t('hn.ackHint')} <LegalBasis refs={LEGAL.paternity} />
-                        </span>
-                      </span>
-                    </Checkbox>
-                  ) : (
-                    <p className="text-xs text-[#596579]">{t('hn.ackNeedsFather')}</p>
+              {/* Inline marriage discovery or validation warning (no separate e-KYC match banner) */}
+              {(verifyNote || linkedSpouse) && (
+                <div className="space-y-2.5 sm:col-span-2">
+                  {verifyNote && <Alert tone="amber">{verifyNote}</Alert>}
+                  {linkedSpouse && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3 text-sm">
+                      <p className="font-semibold text-[#1D1D1F]">
+                        {parentLink?.marriage
+                          ? t('hospital.spouseLinkedTitle', {
+                              spouse: `${linkedSpouse.full_name_kh ? `${linkedSpouse.full_name_kh} · ` : ''}${linkedSpouse.full_name}`,
+                              cert: parentLink.marriage.certificate_ref ?? 'MOI',
+                            })
+                          : t('hospital.spouseLinkedUnmarried', {
+                              spouse: `${linkedSpouse.full_name_kh ? `${linkedSpouse.full_name_kh} · ` : ''}${linkedSpouse.full_name}`,
+                            })}
+                      </p>
+                      <Pill tone={spouseAlreadyLinked ? 'green' : 'blue'}>
+                        {spouseAlreadyLinked ? t('hospital.spouseLinkedDone') : t('hospital.spouseAvailable')}
+                      </Pill>
+                    </div>
                   )}
                 </div>
               )}
-            </div>
-          </SectionBlock>
 
-          <SectionBlock n={4} title={t('hospital.stepBaby')} aside={prefilled && <Prefilled />}>
-            {notice && <NoticePanel notice={notice} bornAt={form.born_at} onUse={() => applyNotice(notice)} />}
+              <details className="sm:col-span-2 rounded-xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-3">
+                <summary className="cursor-pointer list-none text-xs font-semibold text-primary-600 hover:underline">
+                  + {t('hospital.moreMotherDetails')}
+                </summary>
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="label min-w-0">
+                    {t('hn.motherPhone')}
+                    <input className="field" inputMode="tel" maxLength={20} value={form.mother_phone} onChange={(e) => set({ mother_phone: e.target.value })} />
+                  </label>
+                  <label className="label min-w-0">
+                    {t('rec.motherPlace')} <span className="hint">· {t('hospital.recordHint')}</span>
+                    <input className="field" maxLength={100} value={form.mother_place_of_birth} onChange={(e) => set({ mother_place_of_birth: e.target.value })} />
+                  </label>
+                </div>
+              </details>
+            </div>
+
+            <div className="mt-6 flex justify-end border-t border-[#E2E8F0] pt-4">
+              <Button type="button" icon="arrow" onClick={() => setStep(2)} className="!min-h-[44px] px-5">
+                {t('hospital.nextBaby')}
+              </Button>
+            </div>
+          </Card>
+        )}
+
+        {step === 2 && (
+          <Card title={t('hospital.cardBaby')} subtitle={t('hospital.cardBabySub')} icon="baby">
+            {notice && notice.kind === 'link' && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3 text-sm">
+                <div>
+                  <p className="font-semibold text-[#1D1D1F]">
+                    {t('hospital.noticeLinkTitle', {
+                      notice: notice.notice_id,
+                      child: label(notice.child_name ?? notice.child_id, notice.child_name_kh ?? undefined),
+                      date: notice.birth_date,
+                      facility: notice.facility_name ?? '—',
+                      via: t(notice.via === 'father' ? 'hospital.viaFather' : 'hospital.viaMother'),
+                    })}
+                  </p>
+                  <p className="text-xs text-[#525B6B]">
+                    {t('hospital.noticeLinkBody', {
+                      notice: notice.notice_id,
+                      date: notice.birth_date,
+                      facility: notice.facility_name ?? '—',
+                      via: t(notice.via === 'father' ? 'hospital.viaFather' : 'hospital.viaMother'),
+                    })}
+                  </p>
+                </div>
+                <Button type="button" variant="secondary" icon="check" className="text-xs" onClick={() => applyNotice(notice)}>
+                  {t('hospital.noticeUse')}
+                </Button>
+              </div>
+            )}
+
+            {notice && notice.kind === 'registered' && (
+              <p className="mb-4 text-xs font-medium text-[#525B6B]">
+                {t('hospital.noticeSibling', {
+                  notice: notice.notice_id,
+                  child: label(notice.child_name ?? notice.child_id, notice.child_name_kh ?? undefined),
+                  date: notice.birth_date,
+                })}
+              </p>
+            )}
+
             <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
               <label className="label min-w-0">
-                {t('hospital.babyName')} <span className="hint">{t('hospital.babyNameHint')}</span>
-                <input className="field" value={form.baby_name} onChange={(e) => set({ baby_name: e.target.value })} />
+                {t('hospital.babyLastNameKh')} <span className="hint">{t('hospital.babyNameHint')}</span>
+                <input className="field" maxLength={30} placeholder="ទេព" value={form.baby_last_name_kh} onChange={(e) => set({ baby_last_name_kh: e.target.value })} />
               </label>
+              <label className="label min-w-0">
+                {t('hospital.babyFirstNameKh')} <span className="hint">{t('hospital.babyNameHint')}</span>
+                <input className="field" maxLength={30} placeholder="ដារ៉ា" value={form.baby_first_name_kh} onChange={(e) => set({ baby_first_name_kh: e.target.value })} />
+              </label>
+              <label className="label min-w-0">
+                {t('hospital.babyLastName')} <span className="hint">{t('hospital.babyNameHint')}</span>
+                <input className="field" maxLength={30} placeholder="TEP" value={form.baby_last_name} onChange={(e) => set({ baby_last_name: e.target.value })} />
+              </label>
+              <label className="label min-w-0">
+                {t('hospital.babyFirstName')} <span className="hint">{t('hospital.babyNameHint')}</span>
+                <input className="field" maxLength={30} placeholder="Dara" value={form.baby_first_name} onChange={(e) => set({ baby_first_name: e.target.value })} />
+              </label>
+
               <div className="min-w-0">
                 <span className="label">{t('hospital.sex')}</span>
-                <div className="mt-1.5 grid grid-cols-2 gap-2">
-                  {[
-                    ['F', t('sex.F')],
-                    ['M', t('sex.M')],
-                  ].map(([v, l]) => (
-                    <label
-                      key={v}
-                      className={cx(
-                        'flex min-h-[44px] cursor-pointer items-center justify-center rounded-md border py-2 text-sm font-semibold transition md:min-h-[40px]',
-                        form.baby_sex === v
-                          ? 'border-primary-500 bg-primary-50 text-primary-700 ring-1 ring-primary-500'
-                          : 'border-[#E2E8F0] text-[#4A5568] hover:border-primary-300',
-                      )}
-                    >
-                      <input type="radio" name="sex" className="sr-only" checked={form.baby_sex === v} onChange={() => set({ baby_sex: v })} />
-                      {l}
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <div className="min-w-0">
-                <span className="label">
-                  {t('hospital.bornAt')} <span className="hint">· {ZONE_LABEL} ({t('hospital.cambodiaTime')})</span>
-                </span>
-                <DateTimePicker
-                  required
-                  value={form.born_at}
-                  onChange={(v) => set({ born_at: v })}
-                  ariaLabel={t('hospital.bornAt')}
+                <Choice
+                  name="sex"
+                  value={form.baby_sex}
+                  onChange={(v) => set({ baby_sex: v })}
+                  options={[['F', t('sex.F')], ['M', t('sex.M')]]}
                 />
               </div>
               <label className="label min-w-0">
@@ -872,7 +1066,6 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                     type="number"
                     min={300}
                     max={7000}
-                    required
                     value={form.weight_grams}
                     onChange={(e) => set({ weight_grams: e.target.value })}
                   />
@@ -881,73 +1074,340 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                   </span>
                 </div>
               </label>
-              <div className="min-w-0 sm:col-span-2">
+
+              <div className="min-w-0">
+                <span className="label">
+                  {t('hospital.bornAt')} <span className="hint">· {ZONE_LABEL}</span>
+                </span>
+                <DateTimePicker value={form.born_at} onChange={(v) => set({ born_at: v })} ariaLabel={t('hospital.bornAt')} />
+              </div>
+              <div className="min-w-0">
                 <span className="label">{t('hn.birthType')}</span>
-                <Choice
-                  name="birth_type"
+                <Select
                   value={form.birth_type}
                   onChange={(v) => set({ birth_type: v })}
+                  ariaLabel={t('hn.birthType')}
                   options={[
-                    ['single', t('hn.birth.single')],
-                    ['twin', t('hn.birth.twin')],
-                    ['triplet', t('hn.birth.triplet')],
-                    ['quadruplet', t('hn.birth.quadruplet')],
-                    ['other', t('hn.birth.other')],
+                    { value: 'single', label: t('hn.birth.single') },
+                    { value: 'twin', label: t('hn.birth.twin') },
+                    { value: 'triplet', label: t('hn.birth.triplet') },
+                    { value: 'quadruplet', label: t('hn.birth.quadruplet') },
+                    { value: 'other', label: t('hn.birth.other') },
                   ]}
                 />
               </div>
+
               {form.birth_type === 'other' && (
                 <label className="label min-w-0 sm:col-span-2">
                   {t('hn.describe')}
-                  <input className="field" required minLength={2} maxLength={60} value={form.birth_type_other} onChange={(e) => set({ birth_type_other: e.target.value })} />
+                  <input className="field" minLength={2} maxLength={60} value={form.birth_type_other} onChange={(e) => set({ birth_type_other: e.target.value })} />
                 </label>
               )}
-            </div>
-          </SectionBlock>
 
-          <SectionBlock n={5} title={t('hospital.stepConsent')}>
-            <Checkbox
-              required
-              checked={form.consent_given}
-              onChange={(checked) => set({ consent_given: checked })}
-              className={cx(
-                'rounded-lg border p-4 transition',
-                form.consent_given ? 'border-emerald-300 bg-emerald-50/70' : 'border-amber-300 bg-amber-50/70',
-              )}
-            >
-              <span>
-                <strong>{t('hospital.consentTitle')}</strong> {t('hospital.consentBody')}
-              </span>
-            </Checkbox>
-
-            {duplicate && (
-              <div className="mt-3">
-                <Alert tone="amber" title={t('hospital.dupTitle')}>
-                  <p>{t('hospital.dupBody')}</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <Button variant="secondary" className="text-xs" busy={busy === 'send'} onClick={() => submit(undefined, true)}>{t('hospital.dupSendAnyway')}</Button>
-                    <Button variant="ghost" className="text-xs" onClick={() => setDuplicate(false)}>{t('hospital.dupCancel')}</Button>
+              <details
+                open={form.place_of_birth_type !== 'facility' || form.attendant_type === 'other'}
+                className="sm:col-span-2 rounded-xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-3"
+              >
+                <summary className="cursor-pointer list-none text-xs font-semibold text-primary-600 hover:underline">
+                  + {t('hospital.moreDeliveryDetails')}
+                </summary>
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="min-w-0">
+                    <span className="label">{t('hn.placeType')}</span>
+                    <Select
+                      value={form.place_of_birth_type}
+                      onChange={(v) => set({ place_of_birth_type: v })}
+                      ariaLabel={t('hn.placeType')}
+                      options={[
+                        { value: 'facility', label: t('hn.place.facility') },
+                        { value: 'home', label: t('hn.place.home') },
+                        { value: 'other', label: t('hn.place.other') },
+                      ]}
+                    />
                   </div>
-                </Alert>
-              </div>
-            )}
-            {error && (
-              <div className="mt-3">
-                <Alert tone="red">{error}</Alert>
-              </div>
-            )}
-
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-              <Button type="submit" busy={busy === 'send'} icon="arrow" className="px-6">
-                {t('hospital.submitBirth')}
-              </Button>
-              <span className="text-xs text-[#596579]">
-                {Object.keys(AGENCY_KEYS).map((k) => t(AGENCY_KEYS[k])).join(' · ')}
-              </span>
+                  <div className="min-w-0">
+                    <span className="label">{t('hn.attendant')}</span>
+                    <Select
+                      value={form.attendant_type}
+                      onChange={(v) => set({ attendant_type: v })}
+                      ariaLabel={t('hn.attendant')}
+                      options={[
+                        { value: 'midwife', label: t('hn.att.midwife') },
+                        { value: 'doctor', label: t('hn.att.doctor') },
+                        { value: 'surgeon', label: t('hn.att.surgeon') },
+                        { value: 'other', label: t('hn.att.other') },
+                      ]}
+                    />
+                  </div>
+                  {form.place_of_birth_type !== 'facility' && (
+                    <>
+                      {form.place_of_birth_type === 'other' && (
+                        <label className="label min-w-0 sm:col-span-2">
+                          {t('hn.placeOther')}
+                          <input className="field" minLength={2} maxLength={60} value={form.place_of_birth_other} onChange={(e) => set({ place_of_birth_other: e.target.value })} />
+                        </label>
+                      )}
+                      <div className="min-w-0 sm:col-span-2">
+                        <span className="label">{t('hn.placeVillage')}</span>
+                        <Select
+                          value={form.place_village_code}
+                          onChange={(code) => set({ place_village_code: code })}
+                          options={villageOptions}
+                          searchable
+                          placeholder={t('hospital.chooseVillage')}
+                          searchPlaceholder={t('hospital.searchVillage')}
+                          ariaLabel={t('hn.placeVillage')}
+                        />
+                      </div>
+                    </>
+                  )}
+                  {form.attendant_type === 'other' && (
+                    <label className="label min-w-0 sm:col-span-2">
+                      {t('hn.describe')}
+                      <input className="field" minLength={2} maxLength={60} value={form.attendant_other} onChange={(e) => set({ attendant_other: e.target.value })} />
+                    </label>
+                  )}
+                </div>
+              </details>
             </div>
-          </SectionBlock>
-        </form>
-      </Card>
+
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] pt-4">
+              <Button type="button" variant="secondary" onClick={() => setStep(1)} className="!min-h-[44px]">
+                {t('common.back')}
+              </Button>
+              <Button type="button" icon="arrow" onClick={() => setStep(3)} className="!min-h-[44px] px-5">
+                {t('hospital.nextFather')}
+              </Button>
+            </div>
+          </Card>
+        )}
+
+        {step === 3 && (
+          <div className="space-y-5">
+            <Card title={t('hospital.cardFather')} subtitle={t('hospital.cardFatherSub')} icon="father">
+              <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+                {linkedSpouse && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3 text-sm sm:col-span-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#1D1D1F]">
+                        {parentLink?.marriage
+                          ? t('hospital.spouseLinkedTitle', {
+                              spouse: `${linkedSpouse.full_name_kh ? `${linkedSpouse.full_name_kh} · ` : ''}${linkedSpouse.full_name}`,
+                              cert: parentLink.marriage.certificate_ref ?? 'MOI',
+                            })
+                          : t('hospital.spouseLinkedUnmarried', {
+                              spouse: `${linkedSpouse.full_name_kh ? `${linkedSpouse.full_name_kh} · ` : ''}${linkedSpouse.full_name}`,
+                            })}
+                      </p>
+                      {linkedSpouse.address && (
+                        <p className="mt-0.5 text-xs text-[#525B6B]">{linkedSpouse.address}</p>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      variant={spouseAlreadyLinked ? 'ghost' : 'secondary'}
+                      icon="check"
+                      className="!min-h-[44px] text-xs md:!min-h-[40px]"
+                      disabled={spouseAlreadyLinked}
+                      onClick={() => {
+                        const sp = splitFullName(linkedSpouse.full_name);
+                        const spKh = splitFullName(linkedSpouse.full_name_kh);
+                        set({
+                          parents_married: parentLink?.marriage ? 'yes' : 'no',
+                          father_last_name: linkedSpouse.last_name_en ?? sp.last,
+                          father_first_name: linkedSpouse.first_name_en ?? sp.first,
+                          father_last_name_kh: linkedSpouse.last_name_kh ?? spKh.last,
+                          father_first_name_kh: linkedSpouse.first_name_kh ?? spKh.first,
+                          father_national_id: linkedSpouse.national_id ?? form.father_national_id,
+                          father_id_address: linkedSpouse.address ?? form.father_id_address,
+                          father_dob: linkedSpouse.dob ?? form.father_dob,
+                          father_nationality: 'khmer',
+                        });
+                      }}
+                    >
+                      {spouseAlreadyLinked ? t('hospital.spouseLinkedDone') : t('hospital.spouseLinkedAction')}
+                    </Button>
+                  </div>
+                )}
+
+                <div className="min-w-0 sm:col-span-2">
+                  <span className="label">
+                    {t('hn.married')} <span className="hint">· {t('hn.notOnNotice')}</span>
+                  </span>
+                  <Choice
+                    name="married"
+                    value={form.parents_married}
+                    onChange={(v) => set({ parents_married: v, paternity_acknowledged: false })}
+                    options={[['yes', t('hn.yes')], ['no', t('hn.no')], ['unknown', t('hn.unknown')]]}
+                  />
+                </div>
+
+                <label className="label min-w-0">
+                  {t('hospital.fatherLastNameKh')} <span className="hint">{t('hospital.optional')}</span>
+                  <input className="field" maxLength={30} placeholder="ចាន់" value={form.father_last_name_kh} onChange={(e) => set({ father_last_name_kh: e.target.value })} />
+                </label>
+                <label className="label min-w-0">
+                  {t('hospital.fatherFirstNameKh')} <span className="hint">{t('hospital.optional')}</span>
+                  <input className="field" maxLength={30} placeholder="វិចិត្រ" value={form.father_first_name_kh} onChange={(e) => set({ father_first_name_kh: e.target.value })} />
+                </label>
+
+                <label className="label min-w-0">
+                  {t('hospital.fatherLastName')} <span className="hint">{t('hospital.optional')}</span>
+                  <input className="field" maxLength={30} placeholder="CHAN" value={form.father_last_name} onChange={(e) => set({ father_last_name: e.target.value })} />
+                </label>
+                <label className="label min-w-0">
+                  {t('hospital.fatherFirstName')} <span className="hint">{t('hospital.optional')}</span>
+                  <input className="field" maxLength={30} placeholder="Vichet" value={form.father_first_name} onChange={(e) => set({ father_first_name: e.target.value })} />
+                </label>
+
+                <label className="label min-w-0">
+                  {t('hospital.fatherId')} <span className="hint">{t('hospital.optional')} · {t('hospital.fatherIdHint')}</span>
+                  <input
+                    className="field font-mono tracking-wider"
+                    autoComplete="off"
+                    disabled={!fatherFullName}
+                    pattern="(\d{9,12}|DOC-\d{4,6})"
+                    value={form.father_national_id}
+                    onChange={(e) => set({ father_national_id: e.target.value.toUpperCase().replace(/[^\dDOC-]/g, '').slice(0, 12) })}
+                    onBlur={() => {
+                      lookupNotice(form.mother_national_id, form.father_national_id);
+                      lookupParentLink(form.mother_national_id, form.father_national_id);
+                    }}
+                  />
+                </label>
+
+                <label className="label min-w-0">
+                  {t('hospital.fatherIdAddress')} <span className="hint">{t('hospital.optional')}</span>
+                  <input
+                    className="field"
+                    maxLength={180}
+                    disabled={!fatherFullName}
+                    placeholder="Veal Vong, Prampir Meakkakra, Phnom Penh, Cambodia"
+                    value={form.father_id_address}
+                    onChange={(e) => set({ father_id_address: e.target.value })}
+                  />
+                </label>
+
+                {form.parents_married === 'no' && (
+                  <div className="min-w-0 sm:col-span-2">
+                    {fatherFullName ? (
+                      <Checkbox
+                        checked={form.paternity_acknowledged}
+                        onChange={(checked) => set({ paternity_acknowledged: checked })}
+                        className="rounded-lg border border-[#E2E8F0] p-3.5"
+                      >
+                        <span>
+                          <strong>{t('hn.ack', { father: fatherFullName })}</strong>
+                          <span className="mt-0.5 block text-xs text-[#596579]">
+                            {t('hn.ackHint')} <LegalBasis refs={LEGAL.paternity} />
+                          </span>
+                        </span>
+                      </Checkbox>
+                    ) : (
+                      <p className="text-xs text-[#596579]">{t('hn.ackNeedsFather')}</p>
+                    )}
+                  </div>
+                )}
+
+                {fatherFullName && (
+                  <details className="sm:col-span-2 rounded-xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-3">
+                    <summary className="cursor-pointer list-none text-xs font-semibold text-primary-600 hover:underline">
+                      + {t('hospital.moreFatherDetails')}
+                    </summary>
+                    <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <label className="label min-w-0">
+                        {t('hn.fatherPhone')}
+                        <input
+                          className="field"
+                          inputMode="tel"
+                          maxLength={20}
+                          value={form.father_phone}
+                          onChange={(e) => set({ father_phone: e.target.value })}
+                        />
+                      </label>
+                      <div className="min-w-0">
+                        <span className="label">{t('rec.fatherDob')}</span>
+                        <DatePicker value={form.father_dob} onChange={(v) => set({ father_dob: v })} ariaLabel={t('rec.fatherDob')} />
+                      </div>
+                      <div className="min-w-0 sm:col-span-2">
+                        <span className="label">
+                          {t('rec.fatherNationality')} <span className="hint">· {t('hospital.recordHint')}</span>
+                        </span>
+                        <Choice
+                          name="father_nationality"
+                          value={form.father_nationality}
+                          onChange={(v) => set({ father_nationality: v })}
+                          options={[['khmer', t('rec.nat.khmer')], ['undetermined', t('rec.nat.undetermined')]]}
+                        />
+                      </div>
+                      <label className="label min-w-0 sm:col-span-2">
+                        {t('rec.fatherPlace')}
+                        <input className="field" maxLength={100} value={form.father_place_of_birth} onChange={(e) => set({ father_place_of_birth: e.target.value })} />
+                      </label>
+                    </div>
+                  </details>
+                )}
+              </div>
+            </Card>
+
+            {/* Compact Summary + Consent + Primary Submit */}
+            <Card>
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-2.5 text-xs text-[#4A5568]">
+                  <span>
+                    <strong className="text-[#1D1D1F]">{t('parent.mother')}:</strong>{' '}
+                    {form.mother_last_name} {form.mother_first_name} ({form.mother_national_id || '—'})
+                  </span>
+                  <span>·</span>
+                  <span>
+                    <strong className="text-[#1D1D1F]">{t('gfx.childName')}:</strong>{' '}
+                    {[form.baby_last_name.trim(), form.baby_first_name.trim()].filter(Boolean).join(' ') || t('commune.notNamedYet')} ({form.baby_sex === 'F' ? t('sex.F') : t('sex.M')})
+                  </span>
+                  {form.village_code && (
+                    <>
+                      <span>·</span>
+                      <span>{villageLabelFor(form.village_code)}</span>
+                    </>
+                  )}
+                </div>
+
+                <Checkbox
+                  checked={form.consent_given}
+                  onChange={(checked) => set({ consent_given: checked })}
+                  className={cx(
+                    'rounded-lg border p-4 transition',
+                    form.consent_given ? 'border-emerald-300 bg-emerald-50/70' : 'border-amber-300 bg-amber-50/70',
+                  )}
+                >
+                  <span>
+                    <strong>{t('hospital.consentTitle')}</strong> {t('hospital.consentBody')}
+                  </span>
+                </Checkbox>
+
+                {duplicate && (
+                  <Alert tone="amber" title={t('hospital.dupTitle')}>
+                    <p>{t('hospital.dupBody')}</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <Button variant="secondary" className="text-xs" busy={busy === 'send'} onClick={() => submit(undefined, true)}>{t('hospital.dupSendAnyway')}</Button>
+                      <Button variant="ghost" className="text-xs" onClick={() => setDuplicate(false)}>{t('hospital.dupCancel')}</Button>
+                    </div>
+                  </Alert>
+                )}
+                {error && <Alert tone="red">{error}</Alert>}
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <Button type="button" variant="secondary" onClick={() => setStep(2)} className="!min-h-[44px]">
+                    {t('common.back')}
+                  </Button>
+                  <Button type="submit" busy={busy === 'send'} icon="arrow" className="w-full !min-h-[44px] px-6 sm:w-auto">
+                    {t('hospital.submitBirth')}
+                  </Button>
+                </div>
+              </div>
+            </Card>
+          </div>
+        )}
+      </form>
     </div>
   );
 }
@@ -963,7 +1423,9 @@ function Births({ session, data, error, refresh }: { session: StaffSession; data
     ? items.filter(
         (b) =>
           (b.baby_name ?? '').toLowerCase().includes(term) ||
+          (b.baby_name_kh ?? '').toLowerCase().includes(term) ||
           b.mother_name.toLowerCase().includes(term) ||
+          (b.mother_name_kh ?? '').toLowerCase().includes(term) ||
           b.baby_ref.toLowerCase().includes(term),
       )
     : items;
@@ -1008,6 +1470,7 @@ function Births({ session, data, error, refresh }: { session: StaffSession; data
             <tr key={b.id} className="hover:bg-primary-50/35">
               <td className="td">
                 <div className="font-semibold text-[#1d1d1f]">
+                  {b.baby_name_kh ? `${b.baby_name_kh} · ` : ''}
                   {b.baby_name ?? <span className="font-normal text-[#596579]">{t('hospital.noNameYet')}</span>}
                 </div>
                 <div className="font-mono text-xs text-[#596579]">
@@ -1015,7 +1478,10 @@ function Births({ session, data, error, refresh }: { session: StaffSession; data
                 </div>
               </td>
               <td className="td whitespace-nowrap">{formatDateTime(b.born_at)}</td>
-              <td className="td">{b.mother_name}</td>
+              <td className="td">
+                {b.mother_name_kh ? <span className="block font-semibold text-[#1D1D1F]">{b.mother_name_kh}</span> : null}
+                <span>{b.mother_name}</span>
+              </td>
               <td className="td">
                 <div className="font-mono">{b.mother_id_masked}</div>
                 {!b.mother_id_verified && <Pill tone="amber">{t('hospital.idUnverifiedPill')}</Pill>}
@@ -1047,134 +1513,6 @@ function Births({ session, data, error, refresh }: { session: StaffSession; data
   );
 }
 
-const cambodiaToday = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
-const DEMO_DEATH = { deceased_national_id: 'DOC-1010', deceased_name: 'Kong Sreypov', cause: 'Heart failure' };
-const emptyDeath = () => ({ deceased_national_id: '', deceased_name: '', died_on: cambodiaToday(), village_code: '', cause: '' });
-
-function Death({ session }: { session: StaffSession }) {
-  const { t, label } = useI18n();
-  const demo = useDemo();
-  const [form, setForm] = useState(emptyDeath);
-  const [done, setDone] = useState<boolean>();
-  const [villages, setVillages] = useState<Village[]>([]);
-  const [demoCommune, setDemoCommune] = useState('');
-  const { busy, error, run } = useAction();
-
-  useEffect(() => {
-    void run('villages', async () => {
-      const data = await api('/api/hospital/villages');
-      setVillages(data.villages);
-      setDemoCommune(data.demo_communes[0]);
-    });
-  }, [run]);
-
-  const villageOptions = useMemo(
-    () => villages.map((v) => ({ value: v.code, label: label(v.label, v.label_km), sublabel: v.code })),
-    [villages, label],
-  );
-
-  const prefill = useCallback(
-    () => setForm({ ...emptyDeath(), ...DEMO_DEATH, village_code: (villages.find((v) => v.commune_code === demoCommune) ?? villages[0])?.code ?? '' }),
-    [villages, demoCommune],
-  );
-
-  useEffect(() => {
-    if (demo.demo && villages.length) prefill();
-  }, [demo.demo, villages, prefill]);
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    void run('send', async () => {
-      const data = await api('/api/hospital/deaths', { csrf: session.csrf, body: { ...form, cause: form.cause.trim() || null } });
-      setDone(data.delivered);
-      setForm(emptyDeath());
-    });
-  };
-
-  const set = (patch: Partial<ReturnType<typeof emptyDeath>>) => setForm((f) => ({ ...f, ...patch }));
-
-  return (
-    <div className="w-full space-y-5">
-      <Card
-        title={t('hospital.deathTitle')}
-        icon="file"
-        action={
-          <Button variant="ghost" onClick={prefill}>
-            {t('hospital.fillDemo')}
-          </Button>
-        }
-      >
-        <form onSubmit={submit} className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
-          <label className="label min-w-0">
-            {t('hospital.deceasedId')} {form.deceased_national_id === DEMO_DEATH.deceased_national_id && <Prefilled />}
-            <input
-              className="field font-mono tracking-wider"
-              pattern="(\d{9,12}|DOC-\d{4,6})"
-              required
-              autoComplete="off"
-              value={form.deceased_national_id}
-              onChange={(e) => set({ deceased_national_id: e.target.value.toUpperCase().replace(/[^\dDOC-]/g, '').slice(0, 12) })}
-            />
-          </label>
-          <label className="label min-w-0">
-            {t('hospital.fullName')}
-            <input className="field" required minLength={2} value={form.deceased_name} onChange={(e) => set({ deceased_name: e.target.value })} />
-          </label>
-          <div className="min-w-0">
-            <span className="label">{t('hospital.diedOn')}</span>
-            <DatePicker required value={form.died_on} onChange={(v) => set({ died_on: v })} ariaLabel={t('hospital.diedOn')} />
-          </div>
-          <div className="min-w-0 sm:col-span-2">
-            <span className="label">{t('hospital.homeVillage')}</span>
-            <Select
-              value={form.village_code}
-              onChange={(code) => set({ village_code: code })}
-              options={villageOptions}
-              searchable
-              required
-              placeholder={t('hospital.chooseVillage')}
-              searchPlaceholder={t('hospital.searchVillage')}
-              ariaLabel={t('hospital.homeVillage')}
-            />
-          </div>
-          <label className="label min-w-0 sm:col-span-2">
-            {t('hospital.causeOfDeath')} <span className="hint">{t('hospital.causeHint')}</span>
-            <input className="field" maxLength={200} value={form.cause} onChange={(e) => set({ cause: e.target.value })} />
-          </label>
-          {error && (
-            <div className="sm:col-span-2">
-              <Alert tone="red">{error}</Alert>
-            </div>
-          )}
-          {done !== undefined && (
-            <div className="sm:col-span-2">
-              <Alert tone={done ? 'green' : 'red'}>{done ? t('hospital.deathSent') : t('hospital.deathFailed')}</Alert>
-            </div>
-          )}
-          <div className="sm:col-span-2">
-            <Button type="submit" icon="arrow" busy={busy === 'send'}>
-              {t('hospital.sendDeath')}
-            </Button>
-          </div>
-        </form>
-      </Card>
-
-      <Card title={t('hospital.whatNextTitle')} icon="info">
-        <ol className="grid gap-3 text-sm text-[#4A5568] sm:grid-cols-3">
-          {[t('hospital.next1'), t('hospital.next2'), t('hospital.next3')].map((text, i) => (
-            <li key={text} className="flex flex-col gap-2 rounded-md border border-[#E2E8F0] bg-[#f8fafc] p-3.5">
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary-500 text-xs font-bold text-white">
-                {i + 1}
-              </span>
-              <span>{text}</span>
-            </li>
-          ))}
-        </ol>
-      </Card>
-    </div>
-  );
-}
-
 function Workspace({
   session,
   tab,
@@ -1185,7 +1523,6 @@ function Workspace({
   onCount: (n: number | undefined) => void;
 }) {
   const births = usePoll<any>(() => api('/api/hospital/births'), 2500);
-  // Unknown until the first answer arrives: the tab shows "loading", never a false 0.
   const count: number | undefined = births.data?.items?.length;
 
   useEffect(() => {
@@ -1193,8 +1530,6 @@ function Workspace({
   }, [count, onCount]);
 
   if (tab === 'sent') return <Births session={session} data={births.data} error={births.error} refresh={births.refresh} />;
-  if (tab === 'death') return <Death session={session} />;
-  // Refresh in place after a send: the old count stays until the new one arrives.
   return <NewBirth session={session} onSent={() => void births.refresh()} />;
 }
 
@@ -1220,7 +1555,6 @@ export default function Hospital() {
       navItems={[
         { id: 'birth', label: t('hospital.tabBirth'), icon: 'baby' },
         { id: 'sent', label: t('hospital.tabSent'), icon: 'file', count: sentCount, loading: sentCount === undefined },
-        { id: 'death', label: t('hospital.tabDeath'), icon: 'alert' },
       ]}
       activeNav={tab}
       onNavChange={(id) => setTab(id as HospitalTab)}

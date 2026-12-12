@@ -79,10 +79,9 @@ async function seed() {
 if ((await db.query('SELECT 1 FROM cases LIMIT 1')).rowCount === 0) await seed();
 await seedAccounts(db, [{ username: 'officer.nsaf', display_name: 'NSAF Officer Sreymao', role: 'nsaf', scope: 'national', scope_label: 'National queue' }]);
 
-type Case = { eligible: boolean | null; registered_on: string | null; paid_at: Date | null; stopped_on: string | null };
+type Case = { eligible: boolean | null; registered_on: string | null; paid_at: Date | null };
 
 function paymentStatus(c: Case): string {
-  if (c.stopped_on) return 'stopped';
   if (c.paid_at) return 'paid';
   if (!c.eligible) return 'not_eligible';
   return c.registered_on ? 'ready_for_payment' : 'flagged';
@@ -171,11 +170,6 @@ expose('family-package/status', z.strictObject({ birth_event_id: z.uuid() }), as
   const c = rows[0];
   if (!c || c.eligible === null) return { eligibility: 'unknown', payment_status: 'unknown' };
   return { eligibility: c.eligible ? 'eligible' : 'not_eligible', payment_status: paymentStatus(c) };
-});
-
-expose('death-registered', z.strictObject({ birth_event_ids: z.array(z.uuid()).max(50), registered_on: z.iso.date() }), async (input) => {
-  const { rowCount } = await db.query('UPDATE cases SET stopped_on=$2 WHERE birth_event_id = ANY($1::uuid[]) AND eligible AND stopped_on IS NULL', [input.birth_event_ids, input.registered_on]);
-  return { received: true, stopped: rowCount ?? 0 };
 });
 
 exposeAccessLog(expose, db);

@@ -63,12 +63,12 @@ test('the audit chain detects a deleted entry', () => {
   assert.equal(verifyChain(entries).intact, false);
 });
 
-test('a certificate QR verifies, and an edited one fails', () => {
-  const cert = { no: 'DEMO-BC-2026-00001', name: 'Sok Dara', dob: '2026-12-12', commune: 'DEMO-C01', issued: '2026-12-12' };
+test('a certificate QR verifies with optional Khmer name, and an edited one fails', () => {
+  const cert = { no: 'DEMO-BC-2026-00001', name: 'Sok Dara', name_kh: 'សុខ ដារ៉ា', dob: '2026-12-12', commune: 'DEMO-C01', issued: '2026-12-12' };
   const qr = encodeCertificate(cert, privateKey);
   assert.deepEqual(decodeCertificate(qr, publicKey), cert);
   const [prefix, , signature] = qr.split('.');
-  const forged = Buffer.from(JSON.stringify({ ...cert, name: 'Someone Else' })).toString('base64url');
+  const forged = Buffer.from(JSON.stringify({ ...cert, name_kh: 'អ្នកផ្សេង' })).toString('base64url');
   assert.equal(decodeCertificate(`${prefix}.${forged}.${signature}`, publicKey), null);
   assert.equal(decodeCertificate(qr.slice(0, -2), publicKey), null);
   assert.equal(decodeCertificate(qr, other.publicKey), null);

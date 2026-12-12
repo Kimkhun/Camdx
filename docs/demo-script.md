@@ -36,9 +36,9 @@
 > "Nothing was retyped. Only now that the birth is registered do IDPoor and NSAF hear about it, step by step. And this registrar only ever sees their own commune."
 
 ### 1:45 — The parent's phone (window 3)
-1. TEP Socheata's ID (`DOC-0184`) is already filled in. Click **Continue**. The code shown on screen is typed in for you. Click **Verify**.
-> "This is a clearly labelled mock of CamDigiKey."
-2. Show: "TEP Dara is registered at …", the QR certificate, **Eligible – delivery payment ready**.
+1. Click **Sign in with CamDigiKey** to open the mock CamDigiKey QR screen, then pick **LY Socheata (`DOC-0187`)** or **CHAN Vichet (`DOC-0186`)** (Demo Quick Sign-In) or use OTP.
+> "This mimics CamDigiKey QR sign-in with a one-tap demo bypass for hackathon testing, and links married parents so both mother and father share access."
+2. Show the digital **National ID Card**, bilingual **Birth Certificate** (`TEP Dara / ទេព ដារ៉ា`) and **Marriage Certificate** (`LY Socheata` ↔ `CHAN Vichet`) graphics, plus **Eligible – delivery payment ready**.
 3. Scroll to **Who viewed this record**.
 > "The family can see every office that touched their baby's record, why, and when."
 4. (Optional, 10 s) click **ខ្មែរ**.
@@ -70,7 +70,6 @@
 | No marriage certificate? | Inbox: **Chhim Panha** — Needs documents. |
 | Can NSAF see poverty details? | `/nsaf` → only yes/no and a masked ID. |
 | Open data? | `/dashboard` → counts only, small numbers hidden. |
-| Death registration? | Hospital → Death notification (already filled in with Kong Sreypov, `DOC-1010`), then Registrar → Death registration. |
 
 ## If something breaks
 - Click **Reset demo** (takes under 5 seconds; you stay signed in).
