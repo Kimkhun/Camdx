@@ -9,9 +9,12 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  build-and-deploy:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
+    concurrency:
+      group: camdx-lightsail
+      cancel-in-progress: false
     steps:
       - name: Check out the repository
         uses: actions/checkout@v6
@@ -49,30 +52,9 @@ jobs:
           docker save born-registered-app:latest born-registered-web:latest | gzip -6 > dist-images/images.tar.gz
           ls -lh dist-images/images.tar.gz
 
-      - name: Upload image archive
+      - name: Deploy revision to the server
         if: github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@v4
-        with:
-          name: camdx-images
-          path: dist-images/images.tar.gz
-          retention-days: 1
-
-  deploy:
-    needs: build
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    concurrency:
-      group: camdx-lightsail
-      cancel-in-progress: false
-    steps:
-      - name: Download image archive
-        uses: actions/download-artifact@v4
-        with:
-          name: camdx-images
-          path: dist-images
-
-      - name: Deploy revision to Lightsail
+        timeout-minutes: 20
         env:
           LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
           LIGHTSAIL_SSH_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
@@ -102,9 +84,11 @@ jobs:
           run_ssh() {
             local cmd=$1
             local input_file=$2
-            local attempt rc
+            local attempt rc started=$SECONDS
+            echo "Starting $cmd"
             for attempt in 1 2 3 4; do
               if ssh "${ssh_opts[@]}" -- "ubuntu@$LIGHTSAIL_HOST" "$cmd" < "$input_file"; then
+                echo "Finished $cmd in $((SECONDS - started))s"
                 return 0
               else
                 rc=$?

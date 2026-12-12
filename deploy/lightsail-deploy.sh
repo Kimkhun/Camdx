@@ -35,6 +35,7 @@ fi
 
 cd "$HOME/Camdx"
 exec 9>"$HOME/.camdx-deploy.lock"
+echo "Checking deploy lock for $mode"
 flock --exclusive --timeout 300 9
 
 if [[ "$(git branch --show-current)" != main || -n "$(git status --porcelain)" ]]; then
@@ -42,6 +43,7 @@ if [[ "$(git branch --show-current)" != main || -n "$(git status --porcelain)" ]
   exit 1
 fi
 
+echo 'Checking the requested revision against origin/main'
 git fetch origin main
 if [[ "$(git rev-parse FETCH_HEAD)" != "$revision" ]]; then
   echo "Skipping $revision because origin/main now points to a newer revision."
@@ -74,12 +76,10 @@ if [[ "$mode" == load-images ]]; then
   "${docker_cmd[@]}" tag born-registered-app:latest born-registered-app:rollback >/dev/null 2>&1 || true
   "${docker_cmd[@]}" tag born-registered-web:latest born-registered-web:rollback >/dev/null 2>&1 || true
 
-  # Pause running services briefly so docker load does not contend with 8 containers on a 512 MB VM.
-  "${current_compose[@]}" stop >/dev/null 2>&1 || true
+  echo 'Loading prebuilt images. Existing containers will keep running.'
   if ! gzip -dc | "${docker_cmd[@]}" load; then
     echo 'Failed to load prebuilt Docker images; restoring previous image tags.' >&2
     restore_rollback_images
-    "${current_compose[@]}" start >/dev/null 2>&1 || true
     exit 1
   fi
   exit 0
@@ -112,6 +112,7 @@ if ! "${compose[@]}" config --quiet >/dev/null 2>&1; then
 fi
 
 if [[ "$mode" == prebuilt ]]; then
+  echo 'Applying Compose changes and waiting for services'
   if ! "${compose[@]}" up -d --no-build --wait --wait-timeout 180 ||
      ! curl --fail --silent --show-error --retry 10 --retry-delay 2 --retry-all-errors \
        --max-time 5 --output /dev/null http://127.0.0.1:8088/api/registry/public/statistics; then
@@ -128,6 +129,7 @@ if [[ "$mode" == prebuilt ]]; then
   fi
 else
   # Fallback path when prebuilt images were not loaded: stop services to leave room for sequential builds on 512 MB.
+  echo 'Building on the server. Stopping services to free memory.'
   "${current_compose[@]}" stop
   if ! "${compose[@]}" build keygen || ! "${compose[@]}" build web; then
     echo 'Build failed. Restoring the earlier checkout and restarting existing containers.' >&2
