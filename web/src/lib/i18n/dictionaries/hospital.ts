@@ -78,14 +78,13 @@ export const hospitalEn = {
   'hospital.grams': 'grams',
 
   'hospital.consentTitle': 'Mother informed',
-  'hospital.consentBody': 'Birth details will be shared with Civil Registry, NSAF, and Immunization.',
+  'hospital.consentBody': "The notice of live birth goes to the commune civil registry only. Benefits are checked after the commune registers the birth.",
   'hospital.submitBirth': 'Record birth & send',
 
   'hospital.receiptsTitle': 'Delivery receipts',
   'hospital.receiptsEmpty': "After you send, each agency's receipt appears here. One entry, three separate messages:",
   'hospital.purposeRegistry': 'to register the birth',
   'hospital.purposeNsaf': 'to check Family Package eligibility',
-  'hospital.purposeImmunization': 'to plan vaccinations',
   'hospital.recordedAs': 'Birth recorded as',
   'hospital.manualCheckWarn': 'ID not verified — the record goes to the registrar marked for a manual check.',
   'hospital.received': 'Received',
@@ -168,6 +167,7 @@ export const hospitalEn = {
   'hospital.dupBody': "This mother already has a baby recorded within 24 hours of this time, and the type of birth does not explain it. If this is twins or triplets, set the type of birth first. If it is the same baby, do not send it again.",
   'hospital.dupSendAnyway': "It is a different baby: send",
   'hospital.dupCancel': "Cancel",
+  'hospital.nextStepNote': "This is a notice of live birth, not a birth certificate. The commune checks it and issues the certificate; only then are IDPoor and NSAF told.",
 } as const;
 
 export const hospitalKm: Record<keyof typeof hospitalEn, string> = {
@@ -250,14 +250,13 @@ export const hospitalKm: Record<keyof typeof hospitalEn, string> = {
   'hospital.grams': 'ក្រាម',
 
   'hospital.consentTitle': 'ខ្ញុំបានជម្រាបជូនម្តាយអំពីការបញ្ជូនព័ត៌មានកំណើត',
-  'hospital.consentBody': 'ព័ត៌មានកំណើតនឹងត្រូវបញ្ជូនទៅប្រព័ន្ធចុះបញ្ជីរដ្ឋប្បវេណី ប.ស.ស និងកម្មវិធីចាក់វ៉ាក់សាំង។',
+  'hospital.consentBody': "លិខិតជូនដំណឹងកំណើតរស់ត្រូវបញ្ជូនទៅប្រព័ន្ធចុះបញ្ជីរដ្ឋប្បវេណីឃុំ/សង្កាត់តែប៉ុណ្ណោះ។ សិទ្ធិទទួលប្រាក់ឧបត្ថម្ភត្រូវបានពិនិត្យបន្ទាប់ពីឃុំ/សង្កាត់ចុះបញ្ជីកំណើតរួច។",
   'hospital.submitBirth': 'កត់ត្រាកំណើត និងបញ្ជូន',
 
   'hospital.receiptsTitle': 'លទ្ធផលបញ្ជូនតាមស្ថាប័ន',
   'hospital.receiptsEmpty': 'ក្រោយបញ្ជូន អ្នកអាចមើលលទ្ធផលតាមស្ថាប័ននៅទីនេះ។ បញ្ចូលព័ត៌មានតែម្តង ហើយប្រព័ន្ធផ្ញើសារដាច់ដោយឡែកទៅស្ថាប័នទាំងបី។',
   'hospital.purposeRegistry': 'ដើម្បីចុះបញ្ជីកំណើត',
   'hospital.purposeNsaf': 'ដើម្បីពិនិត្យសិទ្ធិកញ្ចប់គ្រួសារ',
-  'hospital.purposeImmunization': 'ដើម្បីរៀបចំកាលវិភាគវ៉ាក់សាំង',
   'hospital.recordedAs': 'បានកត់ត្រាជាលេខយោង',
   'hospital.manualCheckWarn': 'អត្តសញ្ញាណប័ណ្ណមិនទាន់ផ្ទៀងផ្ទាត់ — កំណត់ត្រានឹងបញ្ជូនទៅមន្ត្រីឃុំដើម្បីពិនិត្យដោយផ្ទាល់។',
   'hospital.received': 'បានទទួល',
@@ -340,4 +339,5 @@ export const hospitalKm: Record<keyof typeof hospitalEn, string> = {
   'hospital.dupBody': "ម្តាយនេះមានទារកដែលបានកត់ត្រាក្នុងរយៈពេល ២៤ ម៉ោងនៃពេលនេះរួចហើយ ហើយប្រភេទកំណើតមិនពន្យល់ករណីនេះទេ។ បើជាកូនភ្លោះ ឬកូនភ្លោះបី សូមកំណត់ប្រភេទកំណើតជាមុន។ បើជាទារកដដែល សូមកុំផ្ញើម្តងទៀត។",
   'hospital.dupSendAnyway': "ជាទារកផ្សេង៖ ផ្ញើ",
   'hospital.dupCancel': "បោះបង់",
+  'hospital.nextStepNote': "នេះជាលិខិតជូនដំណឹងកំណើតរស់ មិនមែនសំបុត្របញ្ជាក់កំណើតទេ។ ឃុំ/សង្កាត់ពិនិត្យ និងចេញសំបុត្រ បន្ទាប់មកទើបប្រព័ន្ធប័ណ្ណក្រីក្រ និង ប.ស.ស ទទួលដំណឹង។",
 };

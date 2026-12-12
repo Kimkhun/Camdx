@@ -39,7 +39,7 @@ function AgencyHub() {
         </div>
         <ul className="grid grid-cols-3 grid-rows-[2.5rem_3rem_2.5rem] justify-items-center gap-y-4">
           {PARTICIPATING_AGENCIES.map(({ agency, nameKey }, index) => (
-            <li key={agency} className={index < 3 ? 'row-start-1' : 'row-start-3'}>
+            <li key={agency} className={index < 3 ? 'row-start-1' : index === 3 ? 'col-start-1 row-start-3' : 'col-start-3 row-start-3'}>
               <span aria-hidden="true">
                 <AgencyCrest agency={agency} className="h-10 w-10" />
               </span>
@@ -229,23 +229,20 @@ export default function Home() {
             </div>
 
             <div className="flex flex-col gap-4 sm:col-span-2 lg:col-span-1">
-              <div className="rounded-2xl border border-border bg-surface px-4 py-3">
-                <p className="mb-2 text-sm font-semibold">{t('footer.collaboration')}</p>
-                <ul className="grid grid-cols-6 justify-items-center gap-1">
-                  {PARTICIPATING_AGENCIES.map(({ agency }) => (
-                    <li key={agency} className="flex">
-                      <AgencyCrest agency={agency} className="h-8 w-8" />
+              <div className="flex flex-1 flex-col rounded-2xl border border-border bg-surface p-5">
+                <p className="mb-3 text-sm font-semibold">{t('footer.collaboration')}</p>
+                <ul className="grid flex-1 content-center gap-3">
+                  {PARTICIPATING_AGENCIES.map(({ agency, nameKey, roleKey }) => (
+                    <li key={agency} className="flex items-center gap-3">
+                      <AgencyCrest agency={agency} className="h-10 w-10 shrink-0" />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold text-ink-strong">{t(nameKey)}</span>
+                        <span className="block text-xs text-ink-secondary">{t(roleKey)}</span>
+                      </span>
                     </li>
                   ))}
                 </ul>
               </div>
-              <Link to="/health" className="group relative isolate flex min-h-[304px] flex-1 flex-col justify-end overflow-hidden rounded-2xl border border-border bg-primary-100 p-3">
-                <PortalPhoto name="home-health" className="absolute inset-0 -z-10 h-full object-[center_32%]" />
-                <div className="rounded-xl bg-surface p-4">
-                  <PortalCopy title={t('portal.health.title')} description={t('portal.health.desc')} />
-                  <PortalAction label={t('home.launchSystem')} className="bg-primary-50 text-primary-700" />
-                </div>
-              </Link>
             </div>
           </div>
         </div>

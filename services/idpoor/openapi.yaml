@@ -8,7 +8,7 @@ paths:
     post:
       summary: Exchange service idpoor/households/check
       description: "Reachable only through the gateway (signature checked). Callers: nsaf
-        [FAMILY_PACKAGE_ELIGIBILITY] receives status"
+        [FAMILY_PACKAGE_ELIGIBILITY] receives status, data_source"
       tags:
         - exchange
       requestBody:
@@ -33,6 +33,58 @@ paths:
       summary: Exchange service idpoor/access-log/query
       description: "Reachable only through the gateway (signature checked). Callers: registry [PARENT_SELF_SERVICE]
         receives items.action, items.actor, items.purpose, items.accessed_at"
+      tags:
+        - exchange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                birth_event_id: {}
+      responses:
+        "200":
+          description: Only the fields the policy allows
+        "401":
+          description: Not signed by the gateway
+        "403":
+          description: Policy does not allow it
+  /internal/birth-registered:
+    post:
+      summary: Exchange service idpoor/birth-registered
+      description: "Reachable only through the gateway (signature checked). Callers: registry [HOUSEHOLD_UPDATE]
+        receives added"
+      tags:
+        - exchange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                event: {}
+                national_id: {}
+                birth_event_id: {}
+                baby_name: {}
+                baby_sex: {}
+                date_of_birth: {}
+                registered_on: {}
+      responses:
+        "200":
+          description: Only the fields the policy allows
+        "401":
+          description: Not signed by the gateway
+        "403":
+          description: Policy does not allow it
+  /internal/household-member/status:
+    post:
+      summary: Exchange service idpoor/household-member/status
+      description: "Reachable only through the gateway (signature checked). Callers: registry [HOUSEHOLD_UPDATE,
+        PARENT_SELF_SERVICE] receives added, added_on, card_valid_until, data_source"
       tags:
         - exchange
       requestBody:

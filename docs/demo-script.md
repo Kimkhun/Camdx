@@ -24,16 +24,16 @@
 1. The form is already filled in: mother **TEP Socheata** (`DOC-0184`), baby **TEP Dara** (if not, click the **TEP Socheata** chip).
 2. Point at the green line: the ID number, names and date of birth match the Ministry of Interior record. Only a score came back.
 3. Tick the consent box. It is never ticked in advance, on purpose. Click **Record birth and send**.
-4. Point at the three green receipts. Open **"See the 5 details sent"** under Health.
-> "One form. Three separate calls, each with its own purpose. Health gets a birth date and facility — no parent at all."
+4. Point at the single green receipt: **Civil Registry**. Open **"See the … details sent"**.
+> "This is a notice of live birth, not a certificate. It goes to the commune and nowhere else. Benefits wait until the birth is registered."
 
 5. Switch the projector to the Exchange window: the dots show the messages that just flowed.
 
 ### 1:15 — The registrar only checks and approves (window 2)
 1. **TEP Dara** is at the top of the inbox. Click it.
 2. Point at the green checklist and the prefilled fields.
-3. Click **Approve and issue certificate** → certificate with QR.
-> "Nothing was retyped. And this registrar only ever sees their own commune."
+3. Click **Approve and issue certificate** → certificate with QR. Point at the two lines under it: **NSAF told** and **added to the mother's IDPoor household** (asked live).
+> "Nothing was retyped. Only now that the birth is registered do IDPoor and NSAF hear about it, step by step. And this registrar only ever sees their own commune."
 
 ### 1:45 — The parent's phone (window 3)
 1. TEP Socheata's ID (`DOC-0184`) is already filled in. Click **Continue**. The code shown on screen is typed in for you. Click **Verify**.
@@ -63,7 +63,7 @@
 
 | Question | Show |
 |---|---|
-| What if an agency is down? | `docker compose stop immunization`, send a birth → ✕ Health with **Retry**. Then `docker compose start immunization` and click Retry → ✓. |
+| What if an agency is down? | `docker compose stop registry`, send a birth → ✕ Civil Registry with **Retry**. Then `docker compose start registry` and click Retry → ✓. |
 | What if the baby has no name? | Parent window, **Mao Sreyleak** → add name → record becomes New in the inbox. |
 | Twins? | Registrar inbox: **Ngin Sokha** and **Ngin Sokhom**, two separate records. |
 | Mother's ID fails? | Inbox: **Long Vicheka** — "Check ID", approval needs a manual check. |

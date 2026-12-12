@@ -29,7 +29,7 @@ IDPoor is keyed on it. NSAF uses it once for the check and stores only the last 
 About 2% of births (CDHS 2021–22). Next step: the same form for health centres and midwives, and village chiefs for notifications.
 
 **What does a real rollout need?**
-Data-sharing agreements between the Ministries of Health, Interior and Planning and NSAF; a legal basis for electronic birth notification; real CamDigiKey; the official vaccine schedule.
+Data-sharing agreements between the Ministries of Health, Interior and Planning and NSAF; a legal basis for electronic birth notification; real CamDigiKey.
 
 ## Words to use / avoid
 - Say "tamper-evident", not "immutable" or "blockchain".

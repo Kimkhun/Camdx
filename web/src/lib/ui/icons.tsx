@@ -42,7 +42,6 @@ import type { SvgIconComponent } from '@mui/icons-material';
 import camdxLogo from '../../assets/logos/camdx.png';
 import gdiLogo from '../../assets/logos/gdi.png';
 import idpoorLogo from '../../assets/logos/idpoor.png';
-import immunizationLogo from '../../assets/logos/immunization.svg';
 import mohLogo from '../../assets/logos/moh.png';
 import moiLogo from '../../assets/logos/moi.svg';
 import nsafLogo from '../../assets/logos/nsaf.png';
@@ -197,7 +196,7 @@ export function ArchitectureCrest({
   );
 }
 
-export type AgencyKey = 'hospital' | 'registry' | 'nationalId' | 'nsaf' | 'idpoor' | 'immunization';
+export type AgencyKey = 'hospital' | 'registry' | 'nationalId' | 'nsaf' | 'idpoor';
 
 const AGENCY_LOGO_META: Record<AgencyKey, { src: string; alt: string; cover?: boolean }> = {
   hospital: { src: mohLogo, alt: 'Ministry of Health' },
@@ -205,7 +204,6 @@ const AGENCY_LOGO_META: Record<AgencyKey, { src: string; alt: string; cover?: bo
   nationalId: { src: gdiLogo, alt: 'General Department of Identification', cover: true },
   nsaf: { src: nsafLogo, alt: 'National Social Assistance Fund' },
   idpoor: { src: idpoorLogo, alt: 'Ministry of Planning — IDPoor' },
-  immunization: { src: immunizationLogo, alt: 'National Immunization Programme', cover: true },
 };
 
 /** Official institutional logos for each participating Cambodian ministry / agency. */

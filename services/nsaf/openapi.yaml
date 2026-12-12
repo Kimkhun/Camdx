@@ -82,33 +82,6 @@ paths:
           description: Not signed in
         "403":
           description: Not allowed
-  /internal/birth-notifications:
-    post:
-      summary: Exchange service nsaf/birth-notifications
-      description: "Reachable only through the gateway (signature checked). Callers: hospital
-        [FAMILY_PACKAGE_ELIGIBILITY] receives birth_event_id, received"
-      tags:
-        - exchange
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              properties:
-                birth_event_id: {}
-                baby_ref: {}
-                baby_dob: {}
-                commune_code: {}
-                mother_national_id: {}
-      responses:
-        "200":
-          description: Only the fields the policy allows
-        "401":
-          description: Not signed by the gateway
-        "403":
-          description: Policy does not allow it
   /internal/registration-confirmed:
     post:
       summary: Exchange service nsaf/registration-confirmed
@@ -124,8 +97,13 @@ paths:
               type: object
               additionalProperties: false
               properties:
+                event: {}
                 birth_event_id: {}
                 registered_on: {}
+                baby_ref: {}
+                date_of_birth: {}
+                commune_code: {}
+                mother_national_id: {}
       responses:
         "200":
           description: Only the fields the policy allows

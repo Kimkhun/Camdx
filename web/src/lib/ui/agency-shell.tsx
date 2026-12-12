@@ -27,7 +27,6 @@ const SYSTEM_SWITCHER: { to: string; titleKey: TranslationKey; emblem: AgencyKey
   { to: '/hospital', titleKey: 'hospital.agency', emblem: 'hospital' },
   { to: '/commune', titleKey: 'commune.agency', emblem: 'registry' },
   { to: '/nsaf', titleKey: 'nsaf.agency', emblem: 'nsaf' },
-  { to: '/health', titleKey: 'health.agency', emblem: 'immunization' },
   { to: '/exchange', titleKey: 'exchange.agency', emblem: 'exchange' },
 ];
 

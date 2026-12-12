@@ -66,14 +66,12 @@ section('Reset');
 check('demo reset succeeds', reset.status === 200, reset.data);
 check(`reset takes under 5 s (${reset.data.ms} ms)`, reset.data.ms < 5000);
 const warm = await new Client().get('/api/gateway/warmup');
-check('warm-up wakes all 6 agency systems (no sign-in needed)', warm.status === 200 && warm.data.ok && warm.data.services.length === 6, warm.data);
+check('warm-up wakes all 5 agency systems (no sign-in needed)', warm.status === 200 && warm.data.ok && warm.data.services.length === 5, warm.data);
 
 const nurse = await new Client().login('/api/hospital', 'nurse.sophea');
 const registrar = await new Client().login('/api/registry/staff', 'registrar.a');
 const registrarB = await new Client().login('/api/registry/staff', 'registrar.b');
 const nsaf = await new Client().login('/api/nsaf', 'officer.nsaf');
-const health = await new Client().login('/api/immunization', 'officer.health');
-const health2 = await new Client().login('/api/immunization', 'officer.health2');
 
 // ───────── core flow ─────────
 section('Nurse records one birth');
@@ -113,10 +111,10 @@ check('an acknowledgement is refused when the parents are married', badAck.statu
 const noConsent = await nurse.post('/api/hospital/births', { ...submission, consent_given: false });
 check('birth without consent is refused', noConsent.status === 400, noConsent.data);
 const birth = await nurse.post('/api/hospital/births', submission);
-check('registry, NSAF and health all received it', birth.data.deliveries?.every((d: any) => d.status === 'delivered'), birth.data);
+check('the notice went to the commune registry only, and arrived', birth.data.deliveries?.length === 1 && birth.data.deliveries[0].agency === 'registry' && birth.data.deliveries[0].status === 'delivered', birth.data.deliveries);
 check('the notice gets a tracking number', /^DEMO-LBN-\d{8}-/.test(birth.data.tracking_number ?? ''), birth.data.tracking_number);
 check('the registry was not sent the weight (it stays on the hospital notice)', !birth.data.fields_sent?.registry.includes('weight_grams') && birth.data.fields_sent?.registry.includes('tracking_number'), birth.data.fields_sent?.registry);
-check('health was sent no parent data', birth.data.fields_sent?.immunization.every((f: string) => !/mother|father|national/.test(f)), birth.data.fields_sent);
+check('the hospital sent nothing to NSAF or IDPoor (a notice is not a certificate)', Object.keys(birth.data.fields_sent ?? {}).join() === 'registry', birth.data.fields_sent);
 const again = await nurse.post('/api/hospital/births', submission);
 check('double submit does not create a second birth', again.data.id === birth.data.id, again.data);
 const twin = await nurse.post('/api/hospital/births', { ...submission, submission_id: randomUUID(), baby_name: 'Sok Dary' });
@@ -144,11 +142,23 @@ noCsrf.cookie = registrar.cookie;
 check('approve without CSRF token is refused', (await noCsrf.post(`/api/registry/records/${id}/approve`)).status === 403);
 
 const beforeCase = (await nsaf.get('/api/nsaf/cases')).data.items.find((c: any) => c.id === id);
-check('NSAF: flagged, waiting for registration', beforeCase?.payment_status === 'flagged', beforeCase);
-check('NSAF cannot pay before registration', (await nsaf.post(`/api/nsaf/cases/${id}/pay`)).status === 409);
+check('step by step: NSAF has not heard of the baby before the commune registers the birth', beforeCase === undefined, beforeCase);
+check('NSAF cannot pay before registration', (await nsaf.post(`/api/nsaf/cases/${id}/pay`)).status === 404);
 
 const approve = await registrar.post(`/api/registry/records/${id}/approve`, {});
 check('certificate issued and NSAF told', approve.data.certificate_number && approve.data.nsaf_notified, approve.data);
+{
+  // F + step by step: after registration the registry tells IDPoor, then NSAF, each with a STATUS_CHANGED envelope
+  // for the CivilRecord, sharing the birth's correlation_id with the hospital's BIRTH_REPORTED notice.
+  const log = (await admin.get('/api/gateway/audit')).data.items.filter((e: any) => e.result === 'ALLOWED' && e.event && JSON.parse(e.event).correlation_id === id);
+  const of = (service: string) => log.find((e: any) => e.service === service);
+  const ev = (service: string) => (of(service) ? JSON.parse(of(service).event) : null);
+  check('step by step: hospital -> registry (BIRTH_REPORTED), then registry -> IDPoor and NSAF (STATUS_CHANGED)',
+    ev('registry/birth-notifications')?.event_type === 'BIRTH_REPORTED' && of('registry/birth-notifications').client === 'hospital'
+    && ev('idpoor/birth-registered')?.event_type === 'STATUS_CHANGED' && of('idpoor/birth-registered').client === 'registry'
+    && ev('nsaf/registration-confirmed')?.subject_ref === approve.data.certificate_number && of('nsaf/registration-confirmed').client === 'registry',
+    log.map((e: any) => `${e.client}->${e.service}`));
+}
 check('a UIC was requested from the district and received before registering', /^DEMO-UIC-\d{12}$/.test(approve.data.uic ?? '') && approve.data.uic_requested_at <= approve.data.uic_received_at, approve.data);
 check('child recorded as Khmer (mother Khmer, Praka 28)', approve.data.child_nationality === 'khmer', approve.data.child_nationality);
 const after = await registrar.get(`/api/registry/records/${id}`);
@@ -163,13 +173,6 @@ if (demoMothers.data.data_source === 'sandbox') {
 }
 check('no names, address, full ID or poverty category', !/TEP Dara|TEP Socheata|Socheata|DOC-0184|Village|"poor"|vulnerable/.test(cases.text), cases.text.slice(0, 200));
 check('payment confirmed with the registry, then paid', (await nsaf.post(`/api/nsaf/cases/${id}/pay`)).status === 200);
-
-section('Health officer');
-const newborns = await health.get('/api/immunization/newborns');
-const baby = newborns.data.items.find((n: any) => n.baby_ref === birth.data.baby_ref);
-check('newborn has a next vaccine due', baby?.next?.vaccines.length > 0, baby);
-check('no names or parent IDs', !/TEP Dara|Socheata|DOC-\d{4}/.test(newborns.text));
-check('officer in another province does not see it', !(await health2.get('/api/immunization/newborns')).text.includes(birth.data.baby_ref));
 
 section('Parent');
 const parent = await parentLogin('DOC-0184');
@@ -189,7 +192,7 @@ check('IDPoor confirmed the registration with the civil registry before adding t
   trail.some((e: any) => e.client === 'idpoor' && e.service === 'registry/registration-status' && e.purpose === 'HOUSEHOLD_UPDATE' && e.result === 'ALLOWED'), trail.slice(0, 5));
 const log = await parent.get(`/api/registry/parent/children/${id}/access-log`);
 const actors = new Set(log.data.items.map((i: any) => i.actor));
-for (const actor of ['Hospital nurse', 'Commune registrar', 'NSAF benefits officer', 'Provincial health officer', 'IDPoor (MoP)', 'National ID (MoI)']) {
+for (const actor of ['Hospital nurse', 'Commune registrar', 'NSAF benefits officer', 'IDPoor (MoP)', 'National ID (MoI)']) {
   check(`access log shows: ${actor}`, actors.has(actor), [...actors]);
 }
 const stranger = await parentLogin('DOC-0194');
@@ -361,10 +364,9 @@ check('audit log holds no national IDs or names', !/DOC-\d{4}|TEP Dara|Socheata/
 const births = audit.data.items.filter((e: any) => e.result === 'ALLOWED' && /\/birth-notifications$/.test(e.service));
 const env = births.map((e: any) => (e.event ? JSON.parse(e.event) : null));
 check('F: every birth message is logged with its EventNotification envelope', births.length > 0 && env.every((v: any) => v?.event_type === 'BIRTH_REPORTED' && v.subject_type === 'BirthNotice' && v.source_id === 'KH-DEMO/GOV/MOH/hospital-system'), env.slice(0, 3));
-check('F: the three messages of one birth share a correlation_id', ['registry', 'nsaf', 'immunization'].every((a) => births.some((e: any, i: number) => e.service === `${a}/birth-notifications` && env[i].correlation_id === confirmed.data.id)), confirmed.data.id);
 const sources = await admin.get('/api/gateway/data-sources');
 const src = (m: string) => sources.data.services?.find((x: any) => x.member === m);
-check('G: data sources list every system; immunization does not read the sandbox', sources.status === 200 && src('hospital')?.reads_sandbox === true && src('immunization')?.reads_sandbox === false && sources.data.snapshot.snapshot_date === '2026-12-02', sources.data);
+check('G: data sources list the five agency systems, all reading the sandbox', sources.status === 200 && sources.data.services.length === 5 && sources.data.services.every((x: any) => x.reads_sandbox) && sources.data.snapshot.snapshot_date === '2026-12-02', sources.data);
 if (demoMothers.data.data_source === 'sandbox') {
   check('G: the hospital copy is online with record counts', src('hospital').data_source === 'sandbox' && src('hospital').counts.people > 0, src('hospital'));
 }
@@ -399,7 +401,7 @@ const cross = psql('hospital_user', 'HOSPITAL_DB_PASSWORD', 'registry_db', 'sele
 check('hospital DB user cannot open the registry database', !cross.ok && /permission denied/.test(cross.out), cross.out);
 const nsafCross = psql('nsaf_user', 'NSAF_DB_PASSWORD', 'idpoor_db', 'select 1');
 check('NSAF DB user cannot open the IDPoor database', !nsafCross.ok && /permission denied/.test(nsafCross.out), nsafCross.out);
-const nsafIds = psql('nsaf_user', 'NSAF_DB_PASSWORD', 'nsaf_db', "select count(*) filter (where row_to_json(c)::text ~ '(?<![0-9a-f-])[0-9]{9,12}(?![0-9a-f-])') || ',' || count(mother_id_hash) from cases c");
+const nsafIds = psql('nsaf_user', 'NSAF_DB_PASSWORD', 'nsaf_db', "select count(*) filter (where row_to_json(c)::text ~ '(DOC-[0-9]{4,6}|(?<![0-9a-f-])[0-9]{9,12}(?![0-9a-f-]))') || ',' || count(mother_id_hash) from cases c");
 const [fullIds, hashed] = nsafIds.out.trim().split(',').map(Number);
 check('NSAF stores no full national ID, only masked IDs and salted hashes', nsafIds.ok && fullIds === 0 && hashed > 0, nsafIds.out);
 const rewrite = psql('gateway_user', 'GATEWAY_DB_PASSWORD', 'gateway_db', 'delete from audit_log');

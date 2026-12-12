@@ -3,7 +3,6 @@ import { commonEn, commonKm } from './common.ts';
 import { communeEn, communeKm } from './commune.ts';
 import { dashboardEn, dashboardKm } from './dashboard.ts';
 import { exchangeEn, exchangeKm } from './exchange.ts';
-import { healthEn, healthKm } from './health.ts';
 import { homeEn, homeKm } from './home.ts';
 import { hospitalEn, hospitalKm } from './hospital.ts';
 import { infoEn, infoKm } from './info.ts';
@@ -20,7 +19,6 @@ export const en = {
   ...hospitalEn,
   ...communeEn,
   ...nsafEn,
-  ...healthEn,
   ...exchangeEn,
   ...parentEn,
   ...dashboardEn,
@@ -37,7 +35,6 @@ export const km: Record<TranslationKey, string> = {
   ...hospitalKm,
   ...communeKm,
   ...nsafKm,
-  ...healthKm,
   ...exchangeKm,
   ...parentKm,
   ...dashboardKm,

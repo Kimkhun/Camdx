@@ -36,7 +36,6 @@ const PACKAGE_TONE: Record<string, 'green' | 'amber' | 'gray' | 'red' | 'blue'> 
 const PURPOSE_KEYS: Record<string, TranslationKey> = {
   CIVIL_REGISTRATION: 'parent.purposeCivil',
   FAMILY_PACKAGE_ELIGIBILITY: 'parent.purposeNsaf',
-  VACCINATION_SCHEDULE: 'parent.purposeVaccination',
 };
 
 const AGENCY_KEYS: Record<string, TranslationKey> = {
@@ -44,7 +43,6 @@ const AGENCY_KEYS: Record<string, TranslationKey> = {
   'national-id': 'agency.nationalId',
   idpoor: 'agency.idpoor',
   nsaf: 'agency.nsaf',
-  immunization: 'agency.immunization',
 };
 
 const DEMO_PARENTS: [string, TranslationKey][] = [
@@ -408,9 +406,14 @@ function Child({ child, csrf, onChange }: { child: any; csrf: string; onChange: 
       {!cert && child.checklist && <Documents child={child} csrf={csrf} onChange={onChange} />}
 
       <Section title={t('parent.package')} icon="wallet">
-        <Pill tone={payment ? PACKAGE_TONE[payment] : 'gray'}>
-          {payment ? paymentLabel(payment) : '…'}
-        </Pill>
+        {/* Step by step: IDPoor and NSAF hear about the baby only after the commune registers the birth. */}
+        {!cert ? (
+          <p className="text-sm text-[#4A5568]">{t('parent.benefitsAfterRegistration')}</p>
+        ) : (
+          <Pill tone={payment ? PACKAGE_TONE[payment] : 'gray'}>
+            {payment ? paymentLabel(payment) : '…'}
+          </Pill>
+        )}
         {/* IDPoor: added automatically to the household's card once the birth is registered (when the family is IDPoor). */}
         {pack.data?.idpoor?.added && (
           <p className="mt-3 flex flex-wrap items-center gap-1.5 text-sm text-[#2D3748]">

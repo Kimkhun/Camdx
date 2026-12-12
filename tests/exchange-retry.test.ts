@@ -34,7 +34,7 @@ test('only "no answer" and gateway/provider unavailability are retried, never a 
 test('a first call that fails (cold start) succeeds on the second try, signed afresh', async () => {
   const gw = await fakeGateway([502, 200]);
   try {
-    const result = await exchangeClient(member, noWait)('nsaf/birth-notifications', { birth_event_id: 'x' }, { purpose: 'FAMILY_PACKAGE_ELIGIBILITY' });
+    const result = await exchangeClient(member, noWait)('nsaf/registration-confirmed', { birth_event_id: 'x' }, { purpose: 'FAMILY_PACKAGE_ELIGIBILITY' });
     assert.equal(result.ok, true);
     assert.equal(gw.nonces.length, 2);
     assert.notEqual(gw.nonces[0], gw.nonces[1], 'a retry must not reuse the nonce, or the gateway refuses it as a replay');
@@ -46,7 +46,7 @@ test('a first call that fails (cold start) succeeds on the second try, signed af
 test('gives up after 3 tries and reports the last error', async () => {
   const gw = await fakeGateway([502]);
   try {
-    const result = await exchangeClient(member, noWait)('nsaf/birth-notifications', {}, { purpose: 'FAMILY_PACKAGE_ELIGIBILITY' });
+    const result = await exchangeClient(member, noWait)('nsaf/registration-confirmed', {}, { purpose: 'FAMILY_PACKAGE_ELIGIBILITY' });
     assert.equal(result.ok, false);
     assert.equal(result.status, 502);
     assert.equal(gw.nonces.length, 3);
@@ -58,7 +58,7 @@ test('gives up after 3 tries and reports the last error', async () => {
 test('a 403 policy refusal is not retried', async () => {
   const gw = await fakeGateway([403]);
   try {
-    const result = await exchangeClient(member, noWait)('nsaf/birth-notifications', {}, { purpose: 'FAMILY_PACKAGE_ELIGIBILITY' });
+    const result = await exchangeClient(member, noWait)('nsaf/registration-confirmed', {}, { purpose: 'FAMILY_PACKAGE_ELIGIBILITY' });
     assert.equal(result.status, 403);
     assert.equal(gw.nonces.length, 1);
   } finally {
@@ -70,7 +70,7 @@ test('waits 0.5 s then 1.5 s between tries', async () => {
   const gw = await fakeGateway([503]);
   const waits: number[] = [];
   try {
-    await exchangeClient(member, async (ms) => void waits.push(ms))('nsaf/birth-notifications', {}, { purpose: 'FAMILY_PACKAGE_ELIGIBILITY' });
+    await exchangeClient(member, async (ms) => void waits.push(ms))('nsaf/registration-confirmed', {}, { purpose: 'FAMILY_PACKAGE_ELIGIBILITY' });
     assert.deepEqual(waits, [500, 1500]);
   } finally {
     await gw.close();

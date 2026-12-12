@@ -147,7 +147,6 @@ export default function Nsaf() {
       navItems={[
         { id: 'all', label: t('nsaf.filterAll'), icon: 'wallet', count: counts?.all },
         { id: 'ready_for_payment', label: t('nsaf.ready_for_payment'), icon: 'check', count: counts?.ready_for_payment },
-        { id: 'flagged', label: t('nsaf.flagged'), icon: 'info', count: counts?.flagged },
         { id: 'paid', label: t('nsaf.paid'), icon: 'check', count: counts?.paid },
         { id: 'stopped', label: t('nsaf.stopped'), icon: 'x', count: counts?.stopped },
       ]}

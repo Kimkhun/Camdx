@@ -102,6 +102,25 @@ paths:
           description: Not signed in
         "403":
           description: Not allowed
+  /api/registry/records/{id}/idpoor:
+    get:
+      summary: Asks IDPoor live whether the registered baby is on the household IDPoor card
+      tags:
+        - people
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
   /api/registry/records/{id}/approve:
     post:
       summary: Approve and issue certificate
@@ -220,7 +239,7 @@ paths:
           description: Not allowed
   /api/registry/records/{id}/retry-nsaf:
     post:
-      summary: Tell NSAF again
+      summary: Tell IDPoor and NSAF again that the birth is registered
       tags:
         - people
       parameters:
@@ -461,6 +480,7 @@ paths:
               type: object
               additionalProperties: false
               properties:
+                event: {}
                 birth_event_id: {}
                 baby_ref: {}
                 baby_name: {}
@@ -490,6 +510,10 @@ paths:
                 paternity_acknowledged: {}
                 sandbox_birth_notice_id: {}
                 sandbox_child_id: {}
+                mother_place_of_birth: {}
+                father_nationality: {}
+                father_dob: {}
+                father_place_of_birth: {}
       responses:
         "200":
           description: Only the fields the policy allows
@@ -501,7 +525,8 @@ paths:
     post:
       summary: Exchange service registry/registration-status
       description: "Reachable only through the gateway (signature checked). Callers: nsaf
-        [FAMILY_PACKAGE_ELIGIBILITY] receives birth_event_id, registration_status"
+        [FAMILY_PACKAGE_ELIGIBILITY] receives birth_event_id, registration_status; idpoor [HOUSEHOLD_UPDATE]
+        receives birth_event_id, registration_status"
       tags:
         - exchange
       requestBody:

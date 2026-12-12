@@ -8,19 +8,17 @@ members:
   national-id:  { id: KH-DEMO/GOV/MOI/national-id,      label: National ID (MoI) }
   idpoor:       { id: KH-DEMO/GOV/MOP/idpoor,           label: IDPoor (MoP) }
   nsaf:         { id: KH-DEMO/GOV/NSAF/family-package,  label: NSAF Family Package }
-  immunization: { id: KH-DEMO/GOV/MOH/immunization,     label: Immunization (MoH) }
 
 purposes:
   CIVIL_REGISTRATION: Register a birth or death
   FAMILY_PACKAGE_ELIGIBILITY: Check and deliver the NSAF Family Package
-  VACCINATION_SCHEDULE: Plan the newborn's vaccinations
   PARENT_SIGN_IN: Confirm a parent's identity at sign-in
   PARENT_SELF_SERVICE: Show a parent their own child's status
   BENEFIT_STOP: Stop payments after a registered death
   HOUSEHOLD_UPDATE: Update a household after a registered birth or death
 
 rules:
-  # ---- Birth: hospital tells each agency only what that agency needs ----
+  # ---- Birth, step 1: the hospital sends its notice of live birth to the commune registry only ----
   # e-KYC information check (CamDigiKey pattern): the hospital sends what the mother said and gets back only a
   # score and which fields differ. It never receives the name or date of birth held by the Ministry of Interior.
   - client: hospital
@@ -47,18 +45,6 @@ rules:
                      sandbox_birth_notice_id, sandbox_child_id,
                      # Live birth record (Prakas 3068) details asked at the hospital, so the family need not go to the commune
                      mother_place_of_birth, father_nationality, father_dob, father_place_of_birth]
-    response_fields: [birth_event_id, received]
-
-  - client: hospital
-    service: nsaf/birth-notifications
-    purposes: [FAMILY_PACKAGE_ELIGIBILITY]
-    request_fields: [event, birth_event_id, baby_ref, baby_dob, commune_code, mother_national_id]
-    response_fields: [birth_event_id, received]
-
-  - client: hospital
-    service: immunization/birth-notifications
-    purposes: [VACCINATION_SCHEDULE]
-    request_fields: [event, birth_event_id, baby_ref, baby_dob, baby_sex, facility_code]
     response_fields: [birth_event_id, received]
 
   # ---- NSAF: a yes/no style answer only ----
@@ -92,7 +78,9 @@ rules:
   - client: registry
     service: nsaf/registration-confirmed
     purposes: [FAMILY_PACKAGE_ELIGIBILITY]
-    request_fields: [birth_event_id, registered_on]
+    # The only way NSAF learns of a baby: after the commune registered the birth. The full mother ID lets NSAF ask
+    # IDPoor; NSAF then keeps only a masked ID and a salted hash.
+    request_fields: [event, birth_event_id, registered_on, baby_ref, date_of_birth, commune_code, mother_national_id]
     response_fields: [birth_event_id, received]
 
   - client: registry
@@ -109,12 +97,6 @@ rules:
 
   - client: registry
     service: nsaf/access-log/query
-    purposes: [PARENT_SELF_SERVICE]
-    request_fields: [birth_event_id]
-    response_fields: [items.action, items.actor, items.purpose, items.accessed_at]
-
-  - client: registry
-    service: immunization/access-log/query
     purposes: [PARENT_SELF_SERVICE]
     request_fields: [birth_event_id]
     response_fields: [items.action, items.actor, items.purpose, items.accessed_at]
@@ -149,7 +131,7 @@ rules:
   - client: registry
     service: idpoor/birth-registered
     purposes: [HOUSEHOLD_UPDATE]
-    request_fields: [national_id, birth_event_id, baby_name, baby_sex, date_of_birth, registered_on]
+    request_fields: [event, national_id, birth_event_id, baby_name, baby_sex, date_of_birth, registered_on]
     response_fields: [added]
 
   # Asked live each time (never a stored flag): by the registrar after approval, and for the parent.

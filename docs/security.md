@@ -70,7 +70,6 @@ We do not claim to be CamDX. The goal was to make our services easy to place beh
 | Nurse | own facility, own submissions | the birth she entered; mother's ID while entering, masked after | other facilities, IDPoor, NSAF, registry decisions beyond delivery |
 | Commune registrar | own commune | full record and parents' identity; ID shown until approval, masked after | other communes (403), poverty status, payments |
 | NSAF officer | national queue, eligible cases only | baby reference, birth date, commune, eligible, registration, payment | names, address, full ID, medical data, poor/vulnerable category |
-| Health officer | own province | baby reference, birth date, sex, facility, vaccines | names, parents, IDs, benefits |
 | Parent | own children | own certificate, package status, access log | anyone else (403) |
 | Exchange admin | gateway | metadata and policy | payloads (they are never stored) |
 | Public verifier | — | valid/invalid, name, birth date, commune | everything else |

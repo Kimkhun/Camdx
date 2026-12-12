@@ -10,5 +10,5 @@ COPY gateway ./gateway
 COPY services ./services
 COPY deploy/setup-keys.ts ./deploy/
 # Key folders owned by the non-root user so new volumes inherit that ownership.
-RUN for d in self public gateway hospital registry national-id idpoor nsaf immunization; do mkdir -p /keys/$d; done && chown -R node:node /keys
+RUN for d in self public gateway hospital registry national-id idpoor nsaf; do mkdir -p /keys/$d; done && chown -R node:node /keys
 USER node

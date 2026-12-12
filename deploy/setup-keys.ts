@@ -16,7 +16,6 @@ const KEYS = [
   { name: 'national-id', dir: 'national-id', file: 'private.pem' },
   { name: 'idpoor', dir: 'idpoor', file: 'private.pem' },
   { name: 'nsaf', dir: 'nsaf', file: 'private.pem' },
-  { name: 'immunization', dir: 'immunization', file: 'private.pem' },
 ];
 
 mkdirSync(join(root, 'public'), { recursive: true });

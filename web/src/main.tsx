@@ -13,7 +13,6 @@ import Commune from './pages/Commune.tsx';
 import Dashboard from './pages/Dashboard.tsx';
 import Exchange from './pages/Exchange.tsx';
 import Faq from './pages/Faq.tsx';
-import Health from './pages/Health.tsx';
 import Home from './pages/Home.tsx';
 import Hospital from './pages/Hospital.tsx';
 import HowItWorks from './pages/HowItWorks.tsx';
@@ -45,7 +44,6 @@ function AnimatedRoutes() {
         <Route path="/hospital" element={<Hospital />} />
         <Route path="/commune" element={<Commune />} />
         <Route path="/nsaf" element={<Nsaf />} />
-        <Route path="/health" element={<Health />} />
         <Route path="/parent" element={<Parent />} />
         <Route path="/verify" element={<Verify />} />
         <Route path="/how-it-works" element={<HowItWorks />} />

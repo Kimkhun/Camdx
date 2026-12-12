@@ -86,9 +86,8 @@ type Policy = {
 
 const NODE_COORDS: Record<string, { x: number; y: number; titleKey: TranslationKey; subKey: TranslationKey }> = {
   hospital: { x: 100, y: 190, titleKey: 'exchange.nodeHospital', subKey: 'exchange.nodeHospitalSub' },
-  registry: { x: 800, y: 60, titleKey: 'exchange.nodeRegistry', subKey: 'exchange.nodeRegistrySub' },
-  nsaf: { x: 800, y: 190, titleKey: 'exchange.nodeNsaf', subKey: 'exchange.nodeNsafSub' },
-  immunization: { x: 800, y: 320, titleKey: 'exchange.nodeImmunization', subKey: 'exchange.nodeImmunizationSub' },
+  registry: { x: 800, y: 110, titleKey: 'exchange.nodeRegistry', subKey: 'exchange.nodeRegistrySub' },
+  nsaf: { x: 800, y: 270, titleKey: 'exchange.nodeNsaf', subKey: 'exchange.nodeNsafSub' },
   'national-id': { x: 290, y: 45, titleKey: 'exchange.nodeNationalId', subKey: 'exchange.nodeNationalIdSub' },
   idpoor: { x: 290, y: 335, titleKey: 'exchange.nodeIdpoor', subKey: 'exchange.nodeIdpoorSub' },
 };
@@ -214,7 +213,6 @@ const MEMBER_CREST: Record<string, AgencyKey> = {
   'national-id': 'nationalId',
   nsaf: 'nsaf',
   idpoor: 'idpoor',
-  immunization: 'immunization',
 };
 
 function MemberBadge({ id, label }: { id: string; label: string }) {

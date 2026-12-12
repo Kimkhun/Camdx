@@ -50,7 +50,6 @@ services:
       NATIONAL_ID_DB_PASSWORD: ${NATIONAL_ID_DB_PASSWORD:?}
       IDPOOR_DB_PASSWORD: ${IDPOOR_DB_PASSWORD:?}
       NSAF_DB_PASSWORD: ${NSAF_DB_PASSWORD:?}
-      IMMUNIZATION_DB_PASSWORD: ${IMMUNIZATION_DB_PASSWORD:?}
       GATEWAY_DB_PASSWORD: ${GATEWAY_DB_PASSWORD:?}
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -60,7 +59,7 @@ services:
       test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U postgres"]
       interval: 2s
       retries: 30
-    networks: [net_gateway, net_hospital, net_registry, net_national_id, net_idpoor, net_nsaf, net_immunization]
+    networks: [net_gateway, net_hospital, net_registry, net_national_id, net_idpoor, net_nsaf]
 
   keygen:
     image: born-registered-app
@@ -76,7 +75,6 @@ services:
       - keys_national_id:/keys/national-id
       - keys_idpoor:/keys/idpoor
       - keys_nsaf:/keys/nsaf
-      - keys_immunization:/keys/immunization
 
   # One-shot: applies deploy/migrate.sql as the database admin (idempotent), then exits.
   migrate:
@@ -105,12 +103,11 @@ services:
       NATIONAL_ID_URL: ${NATIONAL_ID_URL:-http://national-id:4003}
       IDPOOR_URL: ${IDPOOR_URL:-http://idpoor:4004}
       NSAF_URL: ${NSAF_URL:-http://nsaf:4005}
-      IMMUNIZATION_URL: ${IMMUNIZATION_URL:-http://immunization:4006}
     volumes:
       - ./deploy/policies.yaml:/config/policies.yaml:ro
       - keys_public:/keys/public:ro
       - keys_gateway:/keys/self:ro
-    networks: [net_gateway, net_hospital, net_registry, net_national_id, net_idpoor, net_nsaf, net_immunization]
+    networks: [net_gateway, net_hospital, net_registry, net_national_id, net_idpoor, net_nsaf]
 
   hospital:
     <<: *app
@@ -172,18 +169,6 @@ services:
       - keys_nsaf:/keys/self:ro
     networks: [net_nsaf]
 
-  immunization:
-    <<: *app
-    command: [node, services/immunization/src/index.ts]
-    depends_on: *depends
-    environment: { <<: *env, PORT: 4006, DB_NAME: immunization_db, DB_USER: immunization_user, DB_PASSWORD: "${IMMUNIZATION_DB_PASSWORD}" }
-    volumes:
-      - ./deploy/policies.yaml:/config/policies.yaml:ro
-      - ./data:/data:ro
-      - keys_public:/keys/public:ro
-      - keys_immunization:/keys/self:ro
-    networks: [net_immunization]
-
   web:
     build: ./web
     restart: unless-stopped
@@ -196,13 +181,12 @@ services:
       HOSPITAL_URL: ${HOSPITAL_URL:-http://hospital:4001}
       REGISTRY_URL: ${REGISTRY_URL:-http://registry:4002}
       NSAF_URL: ${NSAF_URL:-http://nsaf:4005}
-      IMMUNIZATION_URL: ${IMMUNIZATION_URL:-http://immunization:4006}
       # Only with DEMO_MODE=true does the web page fill in the demo password on sign-in forms.
       DEMO_MODE: ${DEMO_MODE:-false}
       DEMO_PASSWORD: ${DEMO_PASSWORD:?set DEMO_PASSWORD in .env}
     ports:
       - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8088}:8080"
-    networks: [net_web, net_gateway, net_hospital, net_registry, net_nsaf, net_immunization]
+    networks: [net_web, net_gateway, net_hospital, net_registry, net_nsaf]
 
 volumes:
   pgdata:
@@ -213,7 +197,6 @@ volumes:
   keys_national_id:
   keys_idpoor:
   keys_nsaf:
-  keys_immunization:
 
 networks:
   net_web:
@@ -223,4 +206,3 @@ networks:
   net_national_id:
   net_idpoor:
   net_nsaf:
-  net_immunization:

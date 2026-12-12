@@ -39,7 +39,6 @@ export const parentEn = {
   'parent.unavailable': 'Cannot reach NSAF right now',
   'parent.purposeCivil': 'Civil registration',
   'parent.purposeNsaf': 'Family Package check',
-  'parent.purposeVaccination': 'Vaccination planning',
   'parent.demo1': 'TEP Socheata (live demo)',
   'parent.demo2': 'Pich Sovanna (registered)',
   'parent.demo3': 'Mao Sreyleak (no name yet)',
@@ -48,6 +47,7 @@ export const parentEn = {
   'parent.demo6': 'Chhim Davy (father not recorded)',
   'parent.idpoorAdded': "Your baby was added to your household's IDPoor card.",
   'parent.idpoorAddedUntil': "Your baby was added to your household's IDPoor card (valid until {date}).",
+  'parent.benefitsAfterRegistration': "Benefits (IDPoor and the Family Package) are checked once the commune has registered the birth.",
 } as const;
 
 export const parentKm: Record<keyof typeof parentEn, string> = {
@@ -91,7 +91,6 @@ export const parentKm: Record<keyof typeof parentEn, string> = {
   'parent.unavailable': 'មិនអាចភ្ជាប់ទៅ ប.ស.ស បានទេ',
   'parent.purposeCivil': 'ការចុះបញ្ជីរដ្ឋប្បវេណី',
   'parent.purposeNsaf': 'ពិនិត្យសិទ្ធិកញ្ចប់គ្រួសារ',
-  'parent.purposeVaccination': 'រៀបចំកាលវិភាគចាក់វ៉ាក់សាំង',
   'parent.demo1': 'ទេព សុជាតា (សាកល្បងផ្ទាល់)',
   'parent.demo2': 'Pich Sovanna (បានចុះបញ្ជី)',
   'parent.demo3': 'Mao Sreyleak (មិនទាន់មានឈ្មោះ)',
@@ -100,4 +99,5 @@ export const parentKm: Record<keyof typeof parentEn, string> = {
   'parent.demo6': 'Chhim Davy (មិនកត់ត្រាឪពុក)',
   'parent.idpoorAdded': "ទារករបស់អ្នកត្រូវបានបញ្ចូលទៅក្នុងប័ណ្ណក្រីក្ររបស់គ្រួសារអ្នក។",
   'parent.idpoorAddedUntil': "ទារករបស់អ្នកត្រូវបានបញ្ចូលទៅក្នុងប័ណ្ណក្រីក្ររបស់គ្រួសារអ្នក (មានសុពលភាពដល់ថ្ងៃ {date})។",
+  'parent.benefitsAfterRegistration': "សិទ្ធិទទួលប្រាក់ឧបត្ថម្ភ (ប័ណ្ណក្រីក្រ និងកញ្ចប់គ្រួសារ) ត្រូវបានពិនិត្យបន្ទាប់ពីឃុំ/សង្កាត់ចុះបញ្ជីកំណើតរួច។",
 };

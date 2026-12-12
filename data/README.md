@@ -45,10 +45,6 @@ certificates keep the `DEMO-` prefix because those would be real government numb
 
 Without the CSV, the system falls back to a small, obviously fake `DEMO-` set and every service prints a warning.
 
-## vaccine_schedule.json
-
-An illustrative schedule for the prototype. Not medical advice.
-
 ## Mock families
 
-Defined in `shared/src/seed.ts`. National IDs begin with `000` so they are obviously fake.
+Defined in `shared/src/seed.ts`. National IDs use the CamDX sandbox format (`DOC-0184`). Families 1–5 copy the five sandbox demo mothers; the others use `DOC-1001` upwards, a range the sandbox does not use.

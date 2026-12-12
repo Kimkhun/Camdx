@@ -154,7 +154,7 @@ const app = createApp(NAME);
 // Organizer sandbox (read-only): the MOI records behind the registrar's document checklist.
 const sandbox = sandboxFromEnv(NAME, ['people', 'identityDocuments', 'residences', 'civilRecords', 'geoAreas', 'birthNotices', 'serviceDefinitions', 'serviceApplications', 'lostReports']);
 void sandbox.start();
-registryRoutes(app, { db, geo, call: exchangeClient(member), certificateKey, certificatePublicKey, sandbox });
+registryRoutes(app, { db, geo, call: exchangeClient(member), certificateKey, certificatePublicKey, sandbox, memberId: member.id });
 
 // ───────── Services offered to the exchange ─────────
 const expose = provider(app, member);

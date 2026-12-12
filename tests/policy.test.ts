@@ -12,9 +12,9 @@ test('an allowed request passes', () => {
 });
 
 test('wrong client is denied', () => {
-  const d = evaluate(policy, { ...base, client: 'immunization' });
+  const d = evaluate(policy, { ...base, client: 'hospital' });
   assert.equal(d.allowed, false);
-  assert.match((d as { reason: string }).reason, /no rule allows IMMUNIZATION/);
+  assert.match((d as { reason: string }).reason, /no rule allows/);
 });
 
 test('wrong or missing purpose is denied', () => {
@@ -29,17 +29,21 @@ test('a disallowed response field is denied with a readable reason', () => {
 });
 
 test('a disallowed request field is denied', () => {
-  const d = evaluate(policy, { client: 'hospital', service: 'immunization/birth-notifications', purpose: 'VACCINATION_SCHEDULE', requestFields: ['baby_ref', 'mother_national_id'] });
+  // The weight stays on the hospital's notice: the registry may not be sent it.
+  const d = evaluate(policy, { client: 'hospital', service: 'registry/birth-notifications', purpose: 'CIVIL_REGISTRATION', requestFields: ['birth_event_id', 'weight_grams'] });
   assert.equal(d.allowed, false);
 });
 
-test('immunization is never sent parent data; NSAF never receives names', () => {
-  const rule = (client: string, service: string) => policy.rules.find((r) => r.client === client && r.service === service)!;
-  const health = rule('hospital', 'immunization/birth-notifications').request_fields;
-  assert.equal(health.some((f) => /mother|father|national/.test(f)), false);
-  const nsaf = rule('hospital', 'nsaf/birth-notifications').request_fields;
+test('step by step: the hospital sends its notice to the commune registry only; benefits hear from the registry', () => {
+  // The hospital may check the mother's ID and send the notice of live birth to the registry. Nothing else.
+  const hospital = policy.rules.filter((r) => r.client === 'hospital').map((r) => r.service);
+  assert.equal(hospital.every((s) => s.startsWith('registry/') || s === 'national-id/identity/check'), true, hospital.join(', '));
+  // NSAF and IDPoor are told only by the registry, after registration; NSAF never receives names, address or weight.
+  assert.equal(policy.rules.some((r) => r.client === 'hospital' && (r.service.startsWith('nsaf/') || r.service.startsWith('idpoor/'))), false);
+  const nsaf = policy.rules.find((r) => r.client === 'registry' && r.service === 'nsaf/registration-confirmed')!.request_fields;
   assert.equal(nsaf.some((f) => /name|address|weight|village/.test(f)), false);
-  assert.equal(policy.rules.some((r) => r.client === 'immunization'), false);
+  // Immunization is out of scope: no member, no rule.
+  assert.equal(policy.rules.some((r) => /immunization/.test(r.client + r.service)), false);
 });
 
 test('the field filter strips anything not on the list, including inside lists', () => {

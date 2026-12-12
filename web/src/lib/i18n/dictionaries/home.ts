@@ -35,7 +35,6 @@ export const homeEn = {
   'home.bentoPrefilled': 'Prefilled · Ready to sign',
   'home.bentoFieldsRegistry': 'Civil Registry · 15 fields',
   'home.bentoFieldsNsaf': 'NSAF · 5 fields',
-  'home.bentoFieldsHealth': 'Immunization · 5 fields',
   'home.bentoSchedule': 'At birth · 6w · 10w · 14w',
   'home.bentoZeroPayloads': 'Zero payloads · 24/7',
 
@@ -63,9 +62,6 @@ export const homeEn = {
   'portal.nsaf.who': 'Benefits officer',
   'portal.nsaf.desc': 'Family Package eligibility queue — unlocks automatically after registration.',
 
-  'portal.health.title': 'Immunization',
-  'portal.health.who': 'Vaccination officer',
-  'portal.health.desc': 'Newborn vaccination schedules without exposing parent identities.',
 
   'portal.exchange.title': 'Exchange Console',
   'portal.exchange.who': 'Exchange operator',
@@ -109,7 +105,6 @@ export const homeKm: Record<keyof typeof homeEn, string> = {
   'home.bentoPrefilled': 'ព័ត៌មានបំពេញរួច · អាចចុះហត្ថលេខា',
   'home.bentoFieldsRegistry': 'ចុះបញ្ជីរដ្ឋប្បវេណី · ព័ត៌មាន ១៥ មុខ',
   'home.bentoFieldsNsaf': 'ប.ស.ស · ព័ត៌មាន ៥ មុខ',
-  'home.bentoFieldsHealth': 'ចាក់វ៉ាក់សាំង · ព័ត៌មាន ៥ មុខ',
   'home.bentoSchedule': 'ពេលកើត · ៦ សប្ដាហ៍ · ១០ សប្ដាហ៍ · ១៤ សប្ដាហ៍',
   'home.bentoZeroPayloads': 'កំណត់ហេតុមានតែព័ត៌មានអំពីសារ · ២៤/៧',
 
@@ -137,9 +132,6 @@ export const homeKm: Record<keyof typeof homeEn, string> = {
   'portal.nsaf.who': 'មន្ត្រីគ្រប់គ្រងប្រាក់ឧបត្ថម្ភ',
   'portal.nsaf.desc': 'មើលបញ្ជីអ្នកមានសិទ្ធិទទួលប្រាក់ឧបត្ថម្ភកញ្ចប់គ្រួសារ។ មន្ត្រីអាចទូទាត់បានក្រោយចុះបញ្ជីកំណើត។',
 
-  'portal.health.title': 'កម្មវិធីចាក់វ៉ាក់សាំង',
-  'portal.health.who': 'មន្ត្រីសុខាភិបាល',
-  'portal.health.desc': 'កាលវិភាគចាក់វ៉ាក់សាំងទារកដោយមិនបង្ហាញឈ្មោះ ឬទិន្នន័យឪពុកម្តាយ។',
 
   'portal.exchange.title': 'ផ្ទាំងគ្រប់គ្រងការផ្លាស់ប្ដូរទិន្នន័យ',
   'portal.exchange.who': 'អ្នកគ្រប់គ្រងប្រព័ន្ធ',

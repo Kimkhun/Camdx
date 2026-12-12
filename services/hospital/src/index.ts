@@ -60,7 +60,9 @@ const db = await connectDb(NAME, `
 const geo = loadGeo(env('DATA_DIR'), NAME);
 const member = loadMember(NAME);
 const call = exchangeClient(member);
-const AGENCIES = ['registry', 'nsaf', 'immunization'] as const;
+// Step by step: the hospital makes a notice of live birth and sends it to the commune civil registry ONLY. It is not a
+// birth certificate. Benefits (IDPoor, NSAF) are told by the registry, and only after the commune registers the birth.
+const AGENCIES = ['registry'] as const;
 type Agency = (typeof AGENCIES)[number];
 
 const facilityList = buildSeed(geo).facilities;
@@ -97,12 +99,11 @@ await seedAccounts(db, [
   { username: 'nurse.vanna', display_name: 'Nurse Vanna', role: 'nurse', scope: facilityList[1].code, scope_label: facilityList[1].name },
 ]);
 
-/** The exact payload each agency receives. Compare these three: that is data minimisation. */
+/** The notice of live birth exactly as the commune registry receives it. */
 function payloadFor(agency: Agency, b: any) {
-  const village = geo.village(b.village_code)!;
   const born_at = new Date(b.born_at).toISOString();
-  // Feature F: the sandbox's EventNotification envelope on every message. No personal data in it, so the exchange
-  // can log it whole; the three messages about one birth share its correlation_id (our birth event id).
+  // Feature F: the sandbox's EventNotification envelope. No personal data in it, so the exchange can log it whole; every
+  // later message about this birth (registry to IDPoor and NSAF) carries the same correlation_id (our birth event id).
   const event = birthReported(b, member.id);
   switch (agency) {
     case 'registry':
@@ -129,18 +130,6 @@ function payloadFor(agency: Agency, b: any) {
           mother_place_of_birth: b.mother_place_of_birth ?? null, father_nationality: b.father_nationality ?? null,
           father_dob: b.father_dob ? khDate(b.father_dob) : null, father_place_of_birth: b.father_place_of_birth ?? null,
         },
-      };
-    case 'nsaf':
-      return {
-        service: 'nsaf/birth-notifications',
-        purpose: 'FAMILY_PACKAGE_ELIGIBILITY',
-        body: { event, birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, baby_dob: khDate(born_at), commune_code: village.commune_code, mother_national_id: b.mother_national_id },
-      };
-    case 'immunization':
-      return {
-        service: 'immunization/birth-notifications',
-        purpose: 'VACCINATION_SCHEDULE',
-        body: { event, birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, baby_dob: khDate(born_at), baby_sex: b.baby_sex, facility_code: b.facility_code },
       };
   }
 }

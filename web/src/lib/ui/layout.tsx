@@ -110,7 +110,6 @@ const PORTAL_MENU: { groupKey: TranslationKey; items: { to: string; titleKey: Tr
       { to: '/hospital', titleKey: 'portal.hospital.title', icon: 'hospital' },
       { to: '/commune', titleKey: 'portal.commune.title', icon: 'commune' },
       { to: '/nsaf', titleKey: 'portal.nsaf.title', icon: 'wallet' },
-      { to: '/health', titleKey: 'portal.health.title', icon: 'health' },
       { to: '/exchange', titleKey: 'portal.exchange.title', icon: 'exchange' },
     ],
   },
@@ -288,7 +287,6 @@ export const PARTICIPATING_AGENCIES: { agency: AgencyKey; nameKey: TranslationKe
   { agency: 'nationalId', nameKey: 'footer.sealNationalId', roleKey: 'footer.ministryMoi' },
   { agency: 'nsaf', nameKey: 'footer.sealNsaf', roleKey: 'footer.ministryNsaf', to: '/nsaf' },
   { agency: 'idpoor', nameKey: 'footer.sealIdpoor', roleKey: 'footer.ministryMop' },
-  { agency: 'immunization', nameKey: 'footer.sealImmunization', roleKey: 'footer.ministryMoh', to: '/health' },
 ];
 
 /** Exact 4-band footer for public pages only. */

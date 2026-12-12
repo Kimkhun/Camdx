@@ -25,6 +25,23 @@ export function sameBirth(b: { event?: EventEnvelope; birth_event_id: string }):
   }
 }
 
+/**
+ * The envelope for "the commune registered this birth" (the registry's messages to IDPoor and NSAF). The sandbox has
+ * no BIRTH_REGISTERED type, so it is a STATUS_CHANGED of the CivilRecord, referenced by its certificate number.
+ * A corrected (re-issued) certificate is a new version of the same subject.
+ */
+export function birthRegistered(r: { birth_event_id: string; certificate_number: string; registered_at: string | Date }, sourceId: string, version = 1): EventEnvelope {
+  return {
+    event_type: 'STATUS_CHANGED',
+    source_id: sourceId,
+    subject_type: 'CivilRecord',
+    subject_ref: r.certificate_number,
+    occurred_at: new Date(r.registered_at).toISOString(),
+    correlation_id: r.birth_event_id,
+    subject_version: version,
+  };
+}
+
 /** The envelope for "a birth was reported" (one per message; the three messages of one birth share correlation_id). */
 export function birthReported(b: { birth_event_id: string; tracking_number: string | null; baby_ref: string; created_at: string | Date }, sourceId: string, version = 1): EventEnvelope {
   return {

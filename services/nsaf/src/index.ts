@@ -1,7 +1,7 @@
-// NSAF Family Package (mock). Learns only that an eligible baby was born.
-// It never stores the mother's full ID, the IDPoor category, or anything medical. The full ID arrives with the
-// hospital's notification only so NSAF can ask IDPoor; after that check NSAF keeps a masked ID (for staff to read)
-// and a salted hash (to match the same mother again), never the number itself.
+// NSAF Family Package (mock). Learns only that an eligible baby's birth was REGISTERED, from the civil registry.
+// It never hears from the hospital. It never stores the mother's full ID, the IDPoor category, or anything medical.
+// The full ID arrives with the registry's message only so NSAF can ask IDPoor; after that check NSAF keeps a masked ID
+// (for staff to read) and a salted hash (to match the same mother again), never the number itself.
 // Feature E: eligible = the household is IDPoor (asked of IDPoor through the exchange) OR the household is already in
 // the Family Package (the sandbox's FAMILY_PACKAGE coverage, read here at the moment of the check). Either way NSAF
 // keeps only yes/no: no household id, no IDPoor level, no programme record.
@@ -54,8 +54,8 @@ function inFamilyPackage(nationalId: string): boolean | null {
 }
 
 async function seed() {
-  const { births } = buildSeed(geo);
-  // For babies who are not eligible we keep nothing but the event id and "no".
+  // Only registered births reach NSAF. For babies who are not eligible we keep nothing but the event id and "no".
+  const births = buildSeed(geo).births.filter((b) => b.registered_at);
   await insertRows(db, 'cases', births.map((b) => {
     const eligible = b.family.idpoor !== 'none';
     return {
@@ -132,9 +132,15 @@ app.post('/api/nsaf/cases/:id/pay', async (req) => {
 
 const expose = provider(app, member);
 
+// Step by step: NSAF hears about a baby only AFTER the commune has registered the birth (never from the hospital).
+// The registry sends the registered birth; NSAF then asks IDPoor (the owner of the fact) whether the household is poor.
+// The full ID arrives only so NSAF can ask; NSAF keeps a masked ID and a salted hash, never the number.
 expose(
-  'birth-notifications',
-  z.strictObject({ event: eventEnvelope.optional(), birth_event_id: z.uuid(), baby_ref: z.string().max(20), baby_dob: z.iso.date(), commune_code: z.string().max(40), mother_national_id: z.string().regex(NATIONAL_ID_PATTERN) }),
+  'registration-confirmed',
+  z.strictObject({
+    event: eventEnvelope.optional(), birth_event_id: z.uuid(), registered_on: z.iso.date(),
+    baby_ref: z.string().max(20), date_of_birth: z.iso.date(), commune_code: z.string().max(40), mother_national_id: z.string().regex(NATIONAL_ID_PATTERN),
+  }),
   async (b, ctx) => {
     sameBirth(b);
     const existing = await db.query('SELECT eligible FROM cases WHERE birth_event_id=$1', [b.birth_event_id]);
@@ -145,25 +151,20 @@ expose(
       const eligible = check.data.status === 'poor' || check.data.status === 'vulnerable' || familyPackage === true;
       const source = check.data.data_source === 'sandbox' || familyPackage !== null ? 'sandbox' : 'local';
       await db.query(
-        `INSERT INTO cases (birth_event_id, eligible, baby_ref, date_of_birth, commune_code, mother_id_masked, mother_id_hash, data_source) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-         ON CONFLICT (birth_event_id) DO UPDATE SET eligible=$2, baby_ref=$3, date_of_birth=$4, commune_code=$5, mother_id_masked=$6, mother_id_hash=$7, data_source=$8`,
-        [b.birth_event_id, eligible, ...(eligible ? [b.baby_ref, b.baby_dob, b.commune_code, maskId(b.mother_national_id), idHash(b.mother_national_id)] : [null, null, null, null, null]), source],
+        `INSERT INTO cases (birth_event_id, eligible, baby_ref, date_of_birth, commune_code, mother_id_masked, mother_id_hash, data_source, registered_on)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         ON CONFLICT (birth_event_id) DO UPDATE SET eligible=$2, baby_ref=$3, date_of_birth=$4, commune_code=$5, mother_id_masked=$6, mother_id_hash=$7, data_source=$8, registered_on=$9`,
+        [b.birth_event_id, eligible, ...(eligible ? [b.baby_ref, b.date_of_birth, b.commune_code, maskId(b.mother_national_id), idHash(b.mother_national_id)] : [null, null, null, null, null]), source, b.registered_on],
       );
       // From here on the full ID is not kept anywhere: not in the table, not in the log (log() redacts ID numbers).
+    } else {
+      await db.query('UPDATE cases SET registered_on=$2 WHERE birth_event_id=$1', [b.birth_event_id, b.registered_on]);
     }
+    await recordAccess(db, [b.birth_event_id], { action: 'Told the birth is registered', actor: 'NSAF', purpose: ctx.purpose });
     await recordAccess(db, [b.birth_event_id], { ...RECEIVED, purpose: ctx.purpose });
     return { birth_event_id: b.birth_event_id, received: true };
   },
 );
-
-expose('registration-confirmed', z.strictObject({ birth_event_id: z.uuid(), registered_on: z.iso.date() }), async (input, ctx) => {
-  await db.query(
-    `INSERT INTO cases (birth_event_id, registered_on) VALUES ($1,$2) ON CONFLICT (birth_event_id) DO UPDATE SET registered_on=$2`,
-    [input.birth_event_id, input.registered_on],
-  );
-  await recordAccess(db, [input.birth_event_id], { action: 'Told the birth is registered', actor: 'NSAF', purpose: ctx.purpose });
-  return { birth_event_id: input.birth_event_id, received: true };
-});
 
 expose('family-package/status', z.strictObject({ birth_event_id: z.uuid() }), async ({ birth_event_id }) => {
   const { rows } = await db.query('SELECT * FROM cases WHERE birth_event_id=$1', [birth_event_id]);

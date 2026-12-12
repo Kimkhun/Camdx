@@ -15,7 +15,6 @@ const targets = {
   hospital: required('HOSPITAL_URL'),
   registry: required('REGISTRY_URL'),
   nsaf: required('NSAF_URL'),
-  immunization: required('IMMUNIZATION_URL'),
 };
 
 const dist = join(fileURLToPath(new URL('.', import.meta.url)), 'dist');

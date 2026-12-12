@@ -64,7 +64,6 @@ export const commonEn = {
   'footer.sealNationalId': 'National ID',
   'footer.sealNsaf': 'NSAF',
   'footer.sealIdpoor': 'IDPoor',
-  'footer.sealImmunization': 'Immunization',
   'footer.ministryMoh': 'Ministry of Health',
   'footer.ministryMoi': 'Ministry of Interior',
   'footer.ministryMop': 'Ministry of Planning',
@@ -78,7 +77,6 @@ export const commonEn = {
   'agency.nationalId': 'National ID (MoI)',
   'agency.nsaf': 'NSAF',
   'agency.idpoor': 'IDPoor',
-  'agency.immunization': 'Immunization (MoH)',
 
   'sex.F': 'Female',
   'sex.M': 'Male',
@@ -150,7 +148,6 @@ export const commonKm: Record<keyof typeof commonEn, string> = {
   'footer.sealNationalId': 'អត្តសញ្ញាណប័ណ្ណ',
   'footer.sealNsaf': 'ប.ស.ស',
   'footer.sealIdpoor': 'ប័ណ្ណក្រីក្រ',
-  'footer.sealImmunization': 'កម្មវិធីចាក់វ៉ាក់សាំង',
   'footer.ministryMoh': 'ក្រសួងសុខាភិបាល',
   'footer.ministryMoi': 'ក្រសួងមហាផ្ទៃ',
   'footer.ministryMop': 'ក្រសួងផែនការ',
@@ -164,7 +161,6 @@ export const commonKm: Record<keyof typeof commonEn, string> = {
   'agency.nationalId': 'អត្តសញ្ញាណប័ណ្ណ (មហាផ្ទៃ)',
   'agency.nsaf': 'ប.ស.ស',
   'agency.idpoor': 'ប័ណ្ណក្រីក្រ',
-  'agency.immunization': 'កម្មវិធីចាក់វ៉ាក់សាំង (សុខាភិបាល)',
 
   'sex.F': 'ស្រី',
   'sex.M': 'ប្រុស',

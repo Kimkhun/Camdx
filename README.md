@@ -13,33 +13,36 @@ A prototype for CamDX Hackathon 2026: data exchange between government systems t
 Source: [Cambodia Demographic and Health Survey 2021–22, Summary Report (SR281)](https://dhsprogram.com/pubs/pdf/SR281/SR281.pdf).
 
 The hospital already knows about the birth. Today the family still collects documents, travels to the commune
-within 30 days, and a registrar types everything again. Benefits and vaccinations are separate processes.
+within 30 days, and a registrar types everything again. Benefits are a separate process.
 
 ## How it works
 
-1. A nurse records the birth **once**, with the mother's national ID.
-2. A CamDX-style exchange sends each agency **only what it needs**.
-3. The commune registrar gets a prefilled record, checks it and approves. That issues the certificate.
-4. NSAF learns that an eligible baby was born and can pay once the birth is registered.
-5. Health gets a birth date and plans vaccinations.
+Step by step. A notice of live birth is not a birth certificate, so nothing goes to the benefit agencies until the
+commune has registered the birth.
+
+1. A nurse records the birth **once** and checks the mother's national ID (e-KYC: only a match score comes back).
+2. The hospital sends its **notice of live birth** to the commune civil registry, and to no one else.
+3. The commune registrar gets a prefilled record, checks it and approves. That issues the **birth certificate**.
+4. Only then does the registry tell **IDPoor**: IDPoor confirms the registration with the registry, checks the mother's
+   household (live CamDX sandbox coverage) and adds the baby if the household is IDPoor.
+5. And **NSAF**: it asks IDPoor yes/no and, if eligible, the Family Package payment is ready.
 6. The parents get a signed QR certificate and a list of every office that used the record.
 
 ```mermaid
 flowchart LR
   N([Nurse]) --> H[Hospital<br/>MoH]
-  H -->|signed request| X{{Exchange gateway<br/>signature · policy · filter · audit}}
-  X -->|verify ID| ID[National ID<br/>MoI]
-  X -->|full record| R[Civil Registry<br/>MoI · commune]
-  X -->|ref, DOB, commune, mother ID| S[NSAF<br/>Family Package]
-  X -->|ref, DOB, sex, facility| V[Immunization<br/>MoH]
-  S -->|via exchange| P[IDPoor<br/>MoP]
-  R -->|registered| S
-  C([Registrar]) --> R
+  H -->|1. e-KYC check| ID[National ID<br/>MoI]
+  H -->|2. notice of live birth| R[Civil Registry<br/>MoI · commune]
+  C([Registrar]) -->|3. approves: certificate| R
+  R -->|4. birth registered| P[IDPoor<br/>MoP]
+  P -->|confirms registration| R
+  R -->|5. birth registered| S[NSAF<br/>Family Package]
+  S -->|poor? yes/no| P
   M([Parent]) --> R
   Q([Anyone with a QR]) --> R
 ```
 
-All agency-to-agency arrows pass through the gateway, including the ones drawn directly for readability.
+Every arrow passes through the exchange gateway (signature, policy, field filter, audit), drawn directly for readability.
 
 ## Security and privacy design
 
@@ -56,7 +59,6 @@ All agency-to-agency arrows pass through the gateway, including the ones drawn d
 | Nurse (own hospital) | births they submitted, delivery status | other hospitals, benefits, registry decisions |
 | Registrar (own commune) | full record for their commune | other communes, poverty status, payments |
 | NSAF officer | reference, birth date, commune, eligible, payment | names, address, full ID, medical data, poverty category |
-| Health officer (own province) | reference, birth date, sex, facility, vaccines | names, parents, IDs, benefits |
 | Parent (own children) | certificate, package status, access log | anyone else |
 | Exchange admin | who/what/when/why/result | payloads |
 | Public verifier | valid?, name, birth date, commune | everything else |
@@ -91,7 +93,6 @@ With `DEMO_MODE=true` (as in `.env.example`) the sign-in pages open with the acc
 | Nurse | `/hospital` | `nurse.sophea` (hospital 1), `nurse.vanna` (health centre 2) |
 | Registrar | `/commune` | `registrar.a`, `registrar.b`, `registrar.c` |
 | NSAF | `/nsaf` | `officer.nsaf` |
-| Health | `/health` | `officer.health` (province 1), `officer.health2` (province 2) |
 | Exchange console | `/exchange` | `admin.exchange` |
 | Parent (mock CamDigiKey) | `/parent` | national ID `DOC-0184` (TEP Socheata); the code is shown on screen |
 | Public verifier | `/verify` | none |
@@ -130,15 +131,32 @@ npm run e2e       # against the running stack: the whole demo plus isolation che
 
 [docs/demo-script.md](docs/demo-script.md) — 4 minutes, click by click. Pitch answers: [docs/pitch-notes.md](docs/pitch-notes.md).
 
+## Implemented vs simulated
+
+| Part | Status |
+|---|---|
+| People, ID cards, households, residences, marriages, lost-card reports (MOI) | **Read from the CamDX sandbox** |
+| Birth notices and facilities (MOH), areas (MOP) | **Read from the CamDX sandbox** |
+| IDPoor coverage (MOP), Family Package coverage (MOSVY) | **Read from the CamDX sandbox** |
+| Hospital notice of live birth (the write flow) | Simulated by us |
+| Commune registration, approval, certificates | Simulated by us |
+| Adding a baby to an IDPoor household | Simulated by us (the sandbox is read-only), checked against live sandbox coverage |
+| NSAF eligibility decision and payments | Simulated by us, eligibility from live sandbox coverage |
+| Exchange gateway (signatures, policy, audit) | Simulated by us |
+| Death registration | **Fully mock**: the sandbox has no death records (civil records are BIRTH and MARRIAGE only) |
+| Immunization | Out of scope |
+
+With `DATA_SOURCE=local`, or if the sandbox is down, the same five demo mothers come from our own seed.
+
 ## Repository
 
 ```
 gateway/    mini exchange: signature, policy, field filter, routing, audit log
-services/   hospital, registry, national-id, idpoor, nsaf, immunization (each with openapi.yaml)
+services/   hospital, registry, national-id, idpoor, nsaf (each with openapi.yaml)
 shared/     signing, policy, audit chain, sessions, database, admin codes, mock data
 web/        one React app with a portal per role
 deploy/     docker-compose, policies.yaml, init.sql, key setup, end-to-end check
-data/       admin codes, vaccine schedule
+data/       admin codes (DataEF)
 docs/       system report, architecture, security, demo script, pitch notes
 ```
 
@@ -146,9 +164,10 @@ Start with the [system report](docs/system-report.md) to understand how everythi
 
 ## Limitations
 
-- All systems are mocks; no real data, no connection to CamDX, CamDigiKey, IDPoor or NSAF.
+- Reads: the organizer's CamDX sandbox (MOI, MOH, MOP, MOSVY), read-only and fictional. Everything we write is our own mock (see below).
+- No connection to the real CamDX, CamDigiKey, IDPoor or NSAF.
 - No TLS, file-based keys, single gateway instance (see [security.md](docs/security.md#8-known-limitations-say-these-before-a-judge-does)).
-- Eligibility rules and the vaccine schedule are illustrative.
+- Eligibility rules are illustrative. Immunization is out of scope.
 - Death notification covers adults with a national ID, from hospitals only.
 - A real rollout needs data-sharing agreements between Health, Interior, Planning and NSAF, and a legal basis for electronic birth notification.
 

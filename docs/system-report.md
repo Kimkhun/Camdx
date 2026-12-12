@@ -7,11 +7,12 @@ Everything is mock data and none of the systems is real.
 
 ## 1. In one paragraph
 
-A nurse records a birth once. The hospital system splits it into three messages and sends each through a small
-exchange modelled on X-Road (the technology under CamDX). The civil registry gets the full record in the right
-commune's inbox, NSAF gets just enough to check eligibility, and immunization gets a birth date. A registrar
-approves; the registry issues a certificate signed as a QR code and tells NSAF, which can then pay. The mother
-signs in on her phone to see the certificate, the benefit status and who used her child's record.
+A nurse records a birth once and checks the mother's ID. The hospital sends its notice of live birth through a
+small exchange modelled on X-Road (the technology under CamDX) to the commune civil registry, and to no one else:
+a notice is not a certificate. A registrar checks and approves; the registry issues a certificate signed as a QR
+code. Only then does it tell IDPoor (which confirms the registration and adds the baby to the household if it is
+IDPoor, using live CamDX sandbox coverage) and NSAF (which asks IDPoor yes/no and can then pay). The mother signs in
+on her phone to see the certificate, the benefit status and who used her child's record.
 
 ## 2. The parts
 
@@ -22,9 +23,8 @@ signs in on her phone to see the certificate, the benefit status and who used he
 | `hospital` | MoH hospital system | 4001 | `hospital_db` | births, deaths, delivery status, nurses |
 | `registry` | MoI commune civil registry | 4002 | `registry_db` | registrations, certificates, marriage records, registrars, parent sign-in |
 | `national-id` | MoI identity | 4003 | `national_id_db` | citizens (ID, name, birth date) |
-| `idpoor` | MoP IDPoor | 4004 | `idpoor_db` | household category |
+| `idpoor` | MoP IDPoor | 4004 | `idpoor_db` | household category, babies added to households |
 | `nsaf` | NSAF Family Package | 4005 | `nsaf_db` | eligibility cases, payments, officers |
-| `immunization` | MoH vaccination | 4006 | `immunization_db` | newborns, facilities, officers |
 | `postgres` | — | 5432 | all of the above | one user per database |
 | `keygen` | key ceremony | — | none | creates keys on first start, then exits |
 
@@ -58,15 +58,16 @@ Example: TEP Socheata (`DOC-0184`) has a boy, TEP Dara.
 - Types the mother's ID number, family name, given name and date of birth, and presses **Verify**. This is an e-KYC information check (the CamDigiKey pattern from the CamDX sandbox wiki): the hospital asks `national-id/identity/check` through the exchange, which compares them with the MOI record (the CamDX sandbox when `DATA_SOURCE=sandbox`, else our seed). Back come only `check_type`, `score`, `incorrect_fields`, whether it passed and the card's status, never the stored name or date of birth. 20 checks per nurse per hour; every check is logged by national-id with the ID masked.
 - Ticks consent and submits. The hospital validates every field, **checks the ID again itself** (never trusting the browser), saves the birth and gives it a random `birth_event_id` and a short reference such as `BR-1A2B3C4D`.
 
-### 4.2 Three messages
+### 4.2 One message from the hospital, then step by step
 
-| To | Purpose | Fields sent |
-|---|---|---|
-| Registry | `CIVIL_REGISTRATION` | 15: reference, baby name/sex/time/weight, mother ID/name/birth date/verified flag, father name, village, facility, consent |
-| NSAF | `FAMILY_PACKAGE_ELIGIBILITY` | 5: event id, reference, birth date, commune code, mother ID |
-| Immunization | `VACCINATION_SCHEDULE` | 5: event id, reference, birth date, sex, facility code |
+| Step | From → to | Purpose | What |
+|---|---|---|---|
+| 1 | Hospital → Registry | `CIVIL_REGISTRATION` | the notice of live birth (no weight) + a `BIRTH_REPORTED` envelope |
+| 2 | Registrar approves | — | the birth certificate |
+| 3 | Registry → IDPoor | `HOUSEHOLD_UPDATE` | mother ID, baby name/sex/birth date + a `STATUS_CHANGED` envelope; IDPoor asks the registry back whether the birth is registered |
+| 4 | Registry → NSAF | `FAMILY_PACKAGE_ELIGIBILITY` | event id, reference, birth date, commune, mother ID + envelope; NSAF asks IDPoor yes/no |
 
-Each succeeds or fails on its own. A failure shows ✕ with **Retry**; receivers ignore duplicates, so retrying is safe.
+A failed delivery shows ✕ with **Retry**; receivers ignore duplicates, so retrying is safe.
 
 ### 4.3 Inside the exchange
 For every message: verify signature → check age and nonce → find the service → apply the policy to caller,
@@ -74,9 +75,10 @@ purpose, requested fields and body fields → forward, re-signed → provider ve
 re-checks the policy and returns only allowed fields → gateway filters again → writes the audit entry → answers.
 
 ### 4.4 NSAF
-Asks IDPoor "is this household poor or vulnerable?" and gets one word back. If yes, it stores the reference,
-birth date, commune and the **last four digits** of the ID, marked *flagged*. If no, it stores only the event id
-and "not eligible". The full ID and the category are never saved.
+Hears about a baby only when the registry says the birth is registered. Asks IDPoor "is this household poor?" and
+gets one word back (and checks the sandbox's Family Package coverage). If yes, it stores the reference, birth date,
+commune and the **last four digits** of the ID, *ready for payment*. If no, it stores only the event id and "not
+eligible". The full ID and the category are never saved.
 
 ### 4.5 The registry
 Looks up the commune from the village code; that decides which inbox gets the record. Starting status:
@@ -89,15 +91,12 @@ a confirmation for missing documents or a manual identity check. On approval the
 1. numbers the certificate (`DEMO-BC-2026-…`),
 2. signs `BR1.<number, name, birth date, commune, issue date>.<signature>` for the QR,
 3. masks the mother's ID in all later views,
-4. tells NSAF the birth is registered → the case becomes *ready for payment*.
+4. tells IDPoor (baby added to an IDPoor household) and NSAF (new case, *ready for payment* if eligible).
 
 If a certificate is wrong, the registrar **revokes** it (its QR stops verifying at once), then **corrects the
 name, sex or date of birth and issues a new number**. The old number is kept in `certificate_history` with the
 reason, the parent's portal shows the new certificate, and NSAF is told again.
 
-If a certificate is wrong, the registrar **revokes** it (its QR stops verifying at once), then **corrects the
-name, sex or date of birth and issues a new number**. The old number is kept in `certificate_history` with the
-reason, the parent's portal shows the new certificate, and NSAF is told again.
 
 ### 4.7 Payment
 The NSAF officer presses **Confirm enrolment and pay**. NSAF first asks the registry for the status (it receives
@@ -161,7 +160,6 @@ removed or re-linked.
 | National ID | full | it is the identity register |
 | IDPoor | full, only for listed households | its lookup key |
 | NSAF | last 4 digits, eligible cases only | display |
-| Immunization | no | not needed |
 | Gateway | no | metadata and hashes only |
 
 ## 8. Mock data
@@ -173,7 +171,7 @@ Families with Khmer names in Latin script. ID numbers use the CamDX sandbox form
 | Live demo mother, IDPoor, married | TEP Socheata (`DOC-0184`) | the main flow with a benefit |
 | Ready to use, no birth yet | PICH Socheata (`DOC-0194`, not married), KEO Sophea (`DOC-0002`, not IDPoor), Sar Kunthea, Meas Rachana | extra live births |
 | ID card EXPIRED / LOST | SENG Raksmey (`DOC-0182`), MAO Socheata (`DOC-0001`) | details match, but the card cannot prove identity |
-| IDPoor households | 4 in total | flagged / ready / paid |
+| IDPoor households | 4 in total | ready / paid |
 | No name yet | Mao Sreyleak | parent adds the name |
 | No marriage certificate | Chhim Davy (baby Chhim Panha) | Needs documents |
 | Twins | Ngin Sokha and Ngin Sokhom | two separate records |
@@ -184,11 +182,10 @@ Families with Khmer names in Latin script. ID numbers use the CamDX sandbox form
 
 | Check | What it covers |
 |---|---|
-| `npm test` (31 tests) | policy allow/deny, filtering, bad/old/replayed signatures, audit tampering and deletion, QR forgery, 403 across communes, CSRF, small-count suppression, admin code loading |
-| `npm run e2e` (82 checks) | the full flow, correcting and reissuing a certificate, and edge cases against the running containers, cross-database and cross-network access refused, no IDs in any log or in the audit log |
+| `npm test` (98 tests) | policy allow/deny and the step-by-step rule, filtering, bad/old/replayed signatures, audit tampering and deletion, event envelopes, QR forgery, 403 across communes, CSRF, small-count suppression, admin code loading, the sandbox adapter (pagination, retry, fallback, token never in logs or the web bundle), e-KYC, coverage and expiry |
+| `npm run e2e` (145 checks with the sandbox, 133 without) | the full step-by-step flow, correcting and reissuing a certificate, IDPoor adding the baby, twins and duplicates, and edge cases against the running containers, cross-database and cross-network access refused, no IDs in any log or in the audit log |
 | Browser run of the demo script, twice | every portal clicked through in Microsoft Edge, no console errors, no sideways scrolling |
 | Clean start from empty volumes | `init.sql`, key generation and seeding |
-| Immunization stopped, then started | ✕ and successful Retry |
 | Real DataEF codes (14,463 villages) | `npm test` checks every code is unique, 8 digits and inside its commune, district and province; the stack seeds and passes all e2e checks on them |
 
 **Not verified:** camera scanning on a real device · a real phone over Wi-Fi · the Khmer wording by a native
@@ -200,7 +197,6 @@ speaker · load or penetration testing · the OpenAPI files against a validator.
 |---|---|
 | Grant or remove access | `deploy/policies.yaml`, then `docker compose restart` |
 | Add mock families | `shared/src/seed.ts`, rebuild, Reset demo |
-| Change the vaccine schedule | `data/vaccine_schedule.json`, `docker compose restart immunization` |
 | Use real admin codes | add the CSV, `docker compose down -v && docker compose up --build` |
 | Add an agency | new folder in `services/`, a member and rules in the policy, a key in `setup-keys.ts`, a database in `init.sql`, a compose entry |
 | Change a screen | `web/src/pages/`, then `docker compose up --build web` |

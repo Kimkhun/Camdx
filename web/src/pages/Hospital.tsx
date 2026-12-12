@@ -35,13 +35,11 @@ type HospitalTab = 'birth' | 'sent' | 'death';
 const AGENCY_KEYS: Record<string, TranslationKey> = {
   registry: 'agency.registry',
   nsaf: 'agency.nsaf',
-  immunization: 'agency.immunization',
 };
 
 const PURPOSE_KEYS: Record<string, TranslationKey> = {
   registry: 'hospital.purposeRegistry',
   nsaf: 'hospital.purposeNsaf',
-  immunization: 'hospital.purposeImmunization',
 };
 
 type DemoMother = {
@@ -524,7 +522,7 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                 🔗 {t('hospital.linkedReceipt', { notice: result.linked.notice_id, child: result.linked.child_id })} <SandboxTag />
               </Alert>
             )}
-            <div className="grid gap-3 md:grid-cols-3">
+            <div className="grid gap-3">
               {result.deliveries.map((d: Delivery) => (
                 <div
                   key={d.agency}
@@ -555,6 +553,7 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                 </div>
               ))}
             </div>
+            <p className="text-xs text-[#596579]">{t('hospital.nextStepNote')}</p>
             {result.deliveries.some((d: Delivery) => d.status !== 'delivered') && (
               <Button variant="secondary" icon="refresh" busy={busy === 'retry'} onClick={retry}>
                 {t('hospital.retryFailed')}

@@ -5,6 +5,7 @@
 // The sandbox is read-only, so the addition is kept here, linked to the sandbox household id; the card's validity is
 // always re-read from the live sandbox coverage.
 import { z } from 'zod';
+import { eventEnvelope, sameBirth } from '../../../shared/src/event.ts';
 import { connectDb, insertRows } from '../../../shared/src/db.ts';
 import { loadGeo } from '../../../shared/src/geo.ts';
 import { HttpError, createApp, env, start } from '../../../shared/src/http.ts';
@@ -85,10 +86,12 @@ async function householdOf(nationalId: string): Promise<{ ref: string; source: '
 expose(
   'birth-registered',
   z.strictObject({
+    event: eventEnvelope.optional(),
     national_id: nationalId, birth_event_id: z.uuid(), baby_name: z.string().max(60).nullable(), baby_sex: z.enum(['F', 'M']),
     date_of_birth: z.iso.date(), registered_on: z.iso.date(),
   }),
   async (b, ctx) => {
+    sameBirth(b);
     // Do not take the message's word for it: ask the civil registry (the owner of the fact) whether this birth is registered.
     const reg = await call('registry/registration-status', { birth_event_id: b.birth_event_id }, { purpose: 'HOUSEHOLD_UPDATE' });
     if (!reg.ok) throw new HttpError(502, 'could not confirm the registration with the civil registry');

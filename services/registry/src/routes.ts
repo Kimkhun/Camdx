@@ -20,6 +20,7 @@ import { khDate } from '../../../shared/src/seed.ts';
 import { NATIONAL_ID_PATTERN } from '../../../shared/src/sandbox/mapping.ts';
 import type { SandboxCache } from '../../../shared/src/sandbox/cache.ts';
 import { sandboxFacts } from '../../../shared/src/sandbox/facts.ts';
+import { birthRegistered } from '../../../shared/src/event.ts';
 import { birthServiceRequirements, sandboxChecklist } from '../../../shared/src/sandbox/checklist.ts';
 import type { CivilRecord, Residence } from '../../../shared/src/sandbox/types.ts';
 
@@ -30,6 +31,8 @@ export type RegistryDeps = {
   certificateKey: KeyObject;
   certificatePublicKey: KeyObject;
   sandbox?: SandboxCache;
+  /** This system's member id, for the source_id of its event envelopes. */
+  memberId?: string;
 };
 
 export const REGISTRAR = 'Commune registrar';
@@ -258,15 +261,25 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
     };
   });
 
+  /**
+   * Step by step: only once the commune has registered the birth (a certificate exists) are the benefit agencies told.
+   * 1. IDPoor: it confirms the registration with us, checks the mother's household (live sandbox coverage for sandbox
+   *    people) and adds the baby if the household is IDPoor. We keep no copy of its answer.
+   * 2. NSAF: it gets the registered birth and asks IDPoor itself whether the household is poor (yes/no).
+   * Both messages carry a STATUS_CHANGED envelope for the CivilRecord, with the birth's correlation_id.
+   */
   async function notifyNsaf(record: any, userId: string): Promise<boolean> {
     const registeredOn = khDate(record.registered_at);
-    const result = await call('nsaf/registration-confirmed', { birth_event_id: record.birth_event_id, registered_on: registeredOn }, { purpose: 'FAMILY_PACKAGE_ELIGIBILITY', userId });
-    // IDPoor: if the mother's household is IDPoor (the live sandbox coverage for sandbox people), the baby is added to it.
-    // IDPoor confirms the registration with us, checks the household and answers; we keep no copy of the answer.
+    const replaced = await db.query('SELECT count(*)::int AS n FROM certificate_history WHERE birth_event_id=$1', [record.birth_event_id]);
+    const event = birthRegistered(record, deps.memberId ?? 'KH-DEMO/GOV/MOI/civil-registry', 1 + replaced.rows[0].n);
     await call('idpoor/birth-registered', {
-      national_id: record.mother_national_id, birth_event_id: record.birth_event_id, baby_name: record.baby_name,
+      event, national_id: record.mother_national_id, birth_event_id: record.birth_event_id, baby_name: record.baby_name,
       baby_sex: record.baby_sex, date_of_birth: khDate(record.born_at), registered_on: registeredOn,
     }, { purpose: 'HOUSEHOLD_UPDATE', userId });
+    const result = await call('nsaf/registration-confirmed', {
+      event, birth_event_id: record.birth_event_id, registered_on: registeredOn, baby_ref: record.baby_ref,
+      date_of_birth: khDate(record.born_at), commune_code: record.commune_code, mother_national_id: record.mother_national_id,
+    }, { purpose: 'FAMILY_PACKAGE_ELIGIBILITY', userId });
     await db.query('UPDATE registrations SET nsaf_notified=$2 WHERE birth_event_id=$1', [record.birth_event_id, result.ok]);
     return result.ok;
   }
@@ -577,7 +590,7 @@ export function registryRoutes(app: FastifyInstance, deps: RegistryDeps): void {
   app.get('/api/registry/parent/children/:id/access-log', async (req) => {
     const { record } = await ownChild(req);
     const id = record.birth_event_id;
-    const agencies = ['hospital', 'national-id', 'idpoor', 'nsaf', 'immunization'];
+    const agencies = ['hospital', 'national-id', 'idpoor', 'nsaf'];
     const results = await Promise.all(agencies.map((a) => call(`${a}/access-log/query`, { birth_event_id: id }, { purpose: 'PARENT_SELF_SERVICE', userId: 'parent' })));
     const items = [...(await readAccessLog(db, id)), ...results.flatMap((r) => (r.ok ? r.data.items : []))]
       .map((i: any) => ({ ...i, accessed_at: new Date(i.accessed_at).toISOString() }))

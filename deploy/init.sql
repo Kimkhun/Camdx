@@ -5,7 +5,6 @@
 \getenv national_id_pw NATIONAL_ID_DB_PASSWORD
 \getenv idpoor_pw IDPOOR_DB_PASSWORD
 \getenv nsaf_pw NSAF_DB_PASSWORD
-\getenv immunization_pw IMMUNIZATION_DB_PASSWORD
 \getenv gateway_pw GATEWAY_DB_PASSWORD
 
 CREATE ROLE hospital_user     LOGIN PASSWORD :'hospital_pw';
@@ -13,7 +12,6 @@ CREATE ROLE registry_user     LOGIN PASSWORD :'registry_pw';
 CREATE ROLE national_id_user  LOGIN PASSWORD :'national_id_pw';
 CREATE ROLE idpoor_user       LOGIN PASSWORD :'idpoor_pw';
 CREATE ROLE nsaf_user         LOGIN PASSWORD :'nsaf_pw';
-CREATE ROLE immunization_user LOGIN PASSWORD :'immunization_pw';
 CREATE ROLE gateway_user      LOGIN PASSWORD :'gateway_pw';
 
 CREATE DATABASE hospital_db     OWNER hospital_user;
@@ -21,7 +19,6 @@ CREATE DATABASE registry_db     OWNER registry_user;
 CREATE DATABASE national_id_db  OWNER national_id_user;
 CREATE DATABASE idpoor_db       OWNER idpoor_user;
 CREATE DATABASE nsaf_db         OWNER nsaf_user;
-CREATE DATABASE immunization_db OWNER immunization_user;
 CREATE DATABASE gateway_db;
 
 -- By default every role may connect to every database. Take that away.
@@ -32,7 +29,6 @@ REVOKE ALL ON DATABASE registry_db         FROM PUBLIC;
 REVOKE ALL ON DATABASE national_id_db      FROM PUBLIC;
 REVOKE ALL ON DATABASE idpoor_db           FROM PUBLIC;
 REVOKE ALL ON DATABASE nsaf_db             FROM PUBLIC;
-REVOKE ALL ON DATABASE immunization_db     FROM PUBLIC;
 REVOKE ALL ON DATABASE gateway_db          FROM PUBLIC;
 GRANT CONNECT ON DATABASE gateway_db TO gateway_user;
 
