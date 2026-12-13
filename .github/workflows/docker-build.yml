@@ -131,6 +131,12 @@ jobs:
             rc=$?
           fi
           if [ "$rc" -eq 2 ]; then
-            echo "EC2 rejected the deployment request. On EC2, run 'git pull --ff-only origin main' in ~/Camdx and ensure ~/.local/bin/camdx-deploy runs 'bash \"\$HOME/Camdx/deploy/lightsail-deploy.sh\"', then retry." >&2
+            echo "EC2's deploy launcher rejected the registry request; retrying with its legacy source-build protocol." >&2
+            printf '%s\n' "$LIGHTSAIL_ENV" > "$ssh_dir/legacy-input"
+            if run_ssh "env:$GITHUB_SHA" "$ssh_dir/legacy-input"; then
+              exit 0
+            else
+              rc=$?
+            fi
           fi
           exit "$rc"
