@@ -113,12 +113,25 @@ test('demo mothers: only women with a national ID, with marriage, IDPoor and res
   assert.equal(tep.idpoor, 'eligible');
   assert.equal(tep.sandbox_area, 'Tonle Basak');
   assert.equal(tep.mother_place_of_birth, null);
+  assert.equal(tep.father_place_of_birth, null, 'a family address is not evidence of birthplace');
   const withBirthNotice: Partial<Snapshot> = {
     ...d,
     birthNotices: [{ id: 'BIRTH-NOTICE-0064', child_id: tep.person_id, parent_id: 'PARENT', facility_id: 'FACILITY',
       birth_date: tep.dob, notice_date: tep.dob, area_id: 'GEO-AREA-0003', status: 'ACKNOWLEDGED', source_owner_id: 'x' }],
   };
   assert.equal(demoMothers(withBirthNotice, '2026-12-12')[0].mother_place_of_birth, 'Tonle Basak, Cambodia');
+  const fatherNotice: Snapshot['birthNotices'][number] = {
+    ...withBirthNotice.birthNotices![0],
+    id: 'BIRTH-NOTICE-0065', child_id: 'PERSON-0065', birth_date: tep.father_dob!, area_id: 'GEO-AREA-FATHER',
+  };
+  const withBothNotices: Partial<Snapshot> = {
+    ...withBirthNotice,
+    geoAreas: [...d.geoAreas!, { ...d.geoAreas![0], id: 'GEO-AREA-FATHER', name_en: 'Battambang' }],
+    birthNotices: [...withBirthNotice.birthNotices!, fatherNotice],
+  };
+  const withBirthplaces = demoMothers(withBothNotices, '2026-12-12')[0];
+  assert.equal(withBirthplaces.mother_place_of_birth, 'Tonle Basak, Cambodia');
+  assert.equal(withBirthplaces.father_place_of_birth, 'Battambang, Cambodia');
   assert.equal(list[1].document_status, 'LOST');
   assert.equal(list[1].idpoor, 'none');
 

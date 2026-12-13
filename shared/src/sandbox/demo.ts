@@ -45,6 +45,7 @@ export type DemoMother = {
   father_dob: string | null;
   mother_id_address: string | null;
   mother_place_of_birth: string | null;
+  father_place_of_birth: string | null;
   father_id_address: string | null;
   idpoor: OurEligibility | 'none';
   sandbox_area: string | null; // name of the sandbox area of her ACTIVE residence (fictional code, labelled in the UI)
@@ -120,6 +121,7 @@ export function demoMothers(d: Partial<Snapshot>, today: string, ids: readonly s
       father_dob: father?.dob ?? null,
       mother_id_address: motherAddr,
       mother_place_of_birth: sandboxBirthplace(d, p.id),
+      father_place_of_birth: sandboxBirthplace(d, father?.id),
       father_id_address: fatherAddr,
       idpoor: coverage ? eligibilityOf(coverage, today) : 'none',
       sandbox_area: area ? (area.name_en ?? area.name_kh) : null,

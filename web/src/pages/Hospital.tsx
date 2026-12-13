@@ -45,6 +45,7 @@ type DemoMother = {
   key: string;
   fatherId?: string;
   fatherDob?: string;
+  fatherBirthplace?: string;
   motherIdAddress?: string;
   motherBirthplace?: string;
   fatherIdAddress?: string;
@@ -87,6 +88,9 @@ const DEMO_MOTHER_BIRTHPLACES: Partial<Record<string, string>> = {
   'DOC-0184': 'Battambang, Cambodia',
   'DOC-0187': 'Kampong Cham, Cambodia',
 };
+const DEMO_FATHER_BIRTHPLACES: Partial<Record<string, string>> = {
+  'DOC-0185': 'Takeo, Cambodia',
+};
 
 function fromSandbox(m: any, i: number): DemoMother {
   const idx = i % DEMO_BABY_NAMES.length;
@@ -106,6 +110,7 @@ function fromSandbox(m: any, i: number): DemoMother {
     father_km: m.father_name_kh ?? undefined,
     fatherId: m.father_national_id ?? undefined,
     fatherDob: m.father_dob ?? undefined,
+    fatherBirthplace: m.father_place_of_birth ?? undefined,
     motherIdAddress: m.mother_id_address ?? undefined,
     motherBirthplace: m.mother_place_of_birth ?? undefined,
     fatherIdAddress: m.father_id_address ?? undefined,
@@ -184,6 +189,7 @@ type ParentLinkHint = {
   mother_address?: string | null;
   mother_address_kh?: string | null;
   mother_place_of_birth?: string | null;
+  father_place_of_birth?: string | null;
   father_address?: string | null;
   father_address_kh?: string | null;
 };
@@ -469,14 +475,20 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
           setParentLink(res.marriage || res.unregistered_spouse ? res : null);
           setForm((prev) => {
             const sameMother = prev.mother_national_id === motherId;
+            const sameFather = ok(fatherId) && prev.father_national_id === fatherId;
             const sandboxBirthplace = motherVerified && sameMother ? res.mother_place_of_birth : null;
             const canAutofillBirthplace = !prev.mother_place_of_birth
               || (demo.demo && prev.mother_place_of_birth === DEMO_MOTHER_BIRTHPLACES[prev.mother_national_id]);
+            const demoFatherBirthplace = demo.demo ? DEMO_FATHER_BIRTHPLACES[prev.father_national_id] : undefined;
+            const canAutofillFather = sameFather
+              && (!prev.father_place_of_birth || prev.father_place_of_birth === demoFatherBirthplace);
             return {
               ...prev,
               mother_id_address: prev.mother_id_address || (sameMother ? res.mother_address : null) || '',
               father_id_address: prev.father_id_address || (sameMother && prev.father_national_id === (fatherId ?? '') ? res.father_address : null) || '',
               mother_place_of_birth: canAutofillBirthplace && sandboxBirthplace ? sandboxBirthplace : prev.mother_place_of_birth,
+              father_place_of_birth: canAutofillFather
+                ? res.father_place_of_birth || demoFatherBirthplace || '' : prev.father_place_of_birth,
             };
           });
         })
@@ -595,6 +607,7 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
         father_national_id: m.fatherId ?? '',
         father_id_address: m.father ? (m.fatherIdAddress ?? fallbackVillageAddr) : '',
         father_dob: m.fatherDob ?? '',
+        father_place_of_birth: m.fatherBirthplace ?? DEMO_FATHER_BIRTHPLACES[m.fatherId ?? ''] ?? '',
         father_phone: m.fatherPhone,
         father_nationality: m.father ? 'khmer' : '',
         parents_married: m.married,
@@ -623,6 +636,8 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
   const currentMother = mothers.find((m) => m.key === current);
   const hasDemoBirthplace = currentMother && !currentMother.motherBirthplace
     && form.mother_place_of_birth === DEMO_MOTHER_BIRTHPLACES[currentMother.id];
+  const hasDemoFatherBirthplace = demo.demo
+    && form.father_place_of_birth === DEMO_FATHER_BIRTHPLACES[form.father_national_id];
 
   const [duplicate, setDuplicate] = useState(false);
 
@@ -1248,8 +1263,12 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                           father_national_id: linkedSpouse.national_id ?? form.father_national_id,
                           father_id_address: linkedSpouse.address ?? form.father_id_address,
                           father_dob: linkedSpouse.dob ?? form.father_dob,
+                          father_place_of_birth: linkedSpouse.national_id === form.father_national_id
+                            ? form.father_place_of_birth
+                            : (demo.demo ? DEMO_FATHER_BIRTHPLACES[linkedSpouse.national_id ?? ''] : undefined) ?? '',
                           father_nationality: 'khmer',
                         });
+                        if (linkedSpouse.national_id) lookupParentLink(form.mother_national_id, linkedSpouse.national_id);
                       }}
                     >
                       {spouseAlreadyLinked ? t('hospital.spouseLinkedDone') : t('hospital.spouseLinkedAction')}
@@ -1295,7 +1314,13 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                     disabled={!fatherFullName}
                     pattern="(\d{9,12}|DOC-\d{4,6})"
                     value={form.father_national_id}
-                    onChange={(e) => set({ father_national_id: e.target.value.toUpperCase().replace(/[^\dDOC-]/g, '').slice(0, 12) })}
+                    onChange={(e) => {
+                      const fatherId = e.target.value.toUpperCase().replace(/[^\dDOC-]/g, '').slice(0, 12);
+                      set({
+                        father_national_id: fatherId,
+                        father_place_of_birth: form.father_national_id && form.father_national_id !== fatherId ? '' : form.father_place_of_birth,
+                      });
+                    }}
                     onBlur={() => {
                       lookupNotice(form.mother_national_id, form.father_national_id);
                       lookupParentLink(form.mother_national_id, form.father_national_id);
@@ -1368,7 +1393,7 @@ function NewBirth({ session, onSent }: { session: StaffSession; onSent: () => vo
                         />
                       </div>
                       <label className="label min-w-0 sm:col-span-2">
-                        {t('rec.fatherPlace')}
+                        {t('rec.fatherPlace')} {hasDemoFatherBirthplace && <span className="hint">· {t('hospital.demoBirthplace')}</span>}
                         <input className="field" maxLength={100} value={form.father_place_of_birth} onChange={(e) => set({ father_place_of_birth: e.target.value })} />
                       </label>
                     </div>
