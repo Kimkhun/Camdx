@@ -1,22 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api.ts';
 import { useI18n } from '../lib/i18n/index.tsx';
 import { readQrFromSource } from '../lib/qr-decoder.ts';
 import { Alert, Button, FeatureGlyph, Icon, PublicPage, cx, useAction } from '../lib/ui.tsx';
 import { normalizeQrPayload, validateQrImageFile } from '../lib/verify-qr.ts';
 
-type Result = { valid: boolean; baby_name?: string; date_of_birth?: string; issuing_commune?: string; issuing_commune_km?: string };
+type Result = {
+  valid: boolean;
+  baby_name?: string;
+  baby_name_kh?: string | null;
+  date_of_birth?: string;
+  issuing_commune?: string;
+  issuing_commune_km?: string;
+};
 
 export default function Verify() {
   const { t, label, formatDate } = useI18n();
-  const [code, setCode] = useState('');
+  const [params] = useSearchParams();
+  const initialQr = normalizeQrPayload(params.get('qr') ?? '');
+  const [code, setCode] = useState(initialQr);
   const [result, setResult] = useState<Result>();
   const [scanning, setScanning] = useState(false);
-  const [manualOpen, setManualOpen] = useState(false);
+  const [manualOpen, setManualOpen] = useState(Boolean(initialQr));
   const [dragging, setDragging] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const checkedParam = useRef('');
   const { busy, error, run, setError } = useAction();
 
   const check = (qr: string) => {
@@ -25,6 +36,15 @@ export default function Verify() {
     setResult(undefined);
     return run('check', async () => setResult(await api('/api/registry/public/verify?localized=1', { body: { qr: cleaned } })));
   };
+
+  useEffect(() => {
+    if (initialQr && checkedParam.current !== initialQr) {
+      checkedParam.current = initialQr;
+      setCode(initialQr);
+      setManualOpen(true);
+      void run('check', async () => setResult(await api('/api/registry/public/verify?localized=1', { body: { qr: initialQr } })));
+    }
+  }, [initialQr, run]);
 
   const found = (qr: string) => {
     const cleaned = normalizeQrPayload(qr);
@@ -103,7 +123,6 @@ export default function Verify() {
 
   return (
     <PublicPage title={t('verify.title')} pageTitle={t('verify.pageTitle')} hideHeader>
-      {/* Centered open verification dropzone matching verify.gov.kh/verify */}
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -112,12 +131,12 @@ export default function Verify() {
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
         className={cx(
-          'mx-auto flex min-h-[430px] max-w-3xl flex-col items-center justify-center rounded-md px-4 py-10 text-center transition',
+          'mx-auto flex min-h-[430px] max-w-3xl flex-col items-center justify-center rounded-2xl px-4 py-10 text-center transition',
           dragging && 'bg-primary-50 ring-2 ring-primary-500 ring-dashed',
         )}
       >
         <FeatureGlyph kind="shieldCheck" className="h-[72px] w-[72px] text-primary-500" />
-        <h1 className="mt-4 text-[28px] font-bold text-[#333333] md:text-[32px]">{t('verify.title')}</h1>
+        <h1 className="mt-4 text-[28px] font-bold text-[#1D1D1F] md:text-[32px]">{t('verify.title')}</h1>
         <p className="mt-2 max-w-md text-base text-[#4A5568]">
           {dragging ? t('verify.dropActive') : t('verify.subtitle')}
         </p>
@@ -143,7 +162,6 @@ export default function Verify() {
           <p className="text-sm font-medium text-[#596579]">{t('verify.dropHint')}</p>
         </div>
 
-        {/* Clean secondary triggers: Camera, Paste, Manual */}
         <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
           <Button
             variant="secondary"
@@ -167,13 +185,13 @@ export default function Verify() {
         </div>
 
         {scanning && (
-          <div className="mt-5 w-full max-w-md overflow-hidden rounded-md border border-[#E2E8F0] bg-black p-1 shadow-xs">
-            <video ref={video} muted playsInline className="w-full rounded" />
+          <div className="mt-5 w-full max-w-md overflow-hidden rounded-2xl border border-[#E2E8F0] bg-black p-1 shadow-xs">
+            <video ref={video} muted playsInline className="w-full rounded-xl" />
           </div>
         )}
 
         {manualOpen && (
-          <div className="rise mt-5 w-full max-w-lg rounded-md border border-[#E2E8F0] bg-white p-5 text-left shadow-xs">
+          <div className="rise mt-5 w-full max-w-lg rounded-2xl border border-[#E2E8F0] bg-white p-5 text-left shadow-xs">
             <label className="label">
               {t('verify.manualLabel')}
               <textarea
@@ -202,11 +220,10 @@ export default function Verify() {
           </div>
         )}
 
-        {/* Result region */}
         <div aria-live="polite" className="mt-6 w-full max-w-lg text-left">
           {result && (
             result.valid ? (
-              <div className="rise overflow-hidden rounded-md border border-emerald-300 bg-white shadow-sm">
+              <div className="rise overflow-hidden rounded-2xl border border-emerald-300 bg-white shadow-sm">
                 <div className="flex items-center gap-3 bg-emerald-700 px-5 py-4 text-white">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/20">
                     <Icon name="check" className="h-6 w-6" strokeWidth={2.8} />
@@ -218,17 +235,17 @@ export default function Verify() {
                 </div>
                 <dl className="divide-y divide-[#E2E8F0] px-5 py-2 text-sm">
                   {[
-                    [t('verify.fieldChild'), result.baby_name],
+                    [t('verify.fieldChild'), result.baby_name_kh ? `${result.baby_name_kh} · ${result.baby_name}` : result.baby_name],
                     [t('verify.fieldDob'), formatDate(result.date_of_birth!)],
                     [t('verify.fieldIssuedBy'), result.issuing_commune && label(result.issuing_commune, result.issuing_commune_km)],
                   ].map(([k, v]) => (
                     <div key={k} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-3">
                       <dt className="font-medium text-[#596579]">{k}</dt>
-                      <dd className="min-w-0 break-words text-right font-bold text-[#2D3748]">{v}</dd>
+                      <dd className="min-w-0 break-words text-right font-bold text-[#1D1D1F]">{v}</dd>
                     </div>
                   ))}
                 </dl>
-                <div className="border-t border-[#E2E8F0] bg-[#f8fafc] px-5 py-3">
+                <div className="border-t border-[#E2E8F0] bg-[#FAFBFD] px-5 py-3">
                   <Button
                     variant="secondary"
                     className="w-full text-sm"
@@ -242,7 +259,7 @@ export default function Verify() {
                 </div>
               </div>
             ) : (
-              <div className="rise overflow-hidden rounded-md border border-red-300 bg-white shadow-sm">
+              <div className="rise overflow-hidden rounded-2xl border border-red-300 bg-white shadow-sm">
                 <div className="flex items-center gap-3 bg-red-700 px-5 py-4 text-white">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/20">
                     <Icon name="x" className="h-6 w-6" strokeWidth={2.8} />
@@ -250,7 +267,7 @@ export default function Verify() {
                   <p className="text-lg font-bold">{t('verify.invalidTitle')}</p>
                 </div>
                 <p className="px-5 py-4 text-sm text-[#4A5568]">{t('verify.invalidBody')}</p>
-                <div className="border-t border-[#E2E8F0] bg-[#f8fafc] px-5 py-3">
+                <div className="border-t border-[#E2E8F0] bg-[#FAFBFD] px-5 py-3">
                   <Button
                     variant="secondary"
                     className="w-full text-sm"

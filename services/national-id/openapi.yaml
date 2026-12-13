@@ -34,8 +34,9 @@ paths:
   /internal/identity/verify:
     post:
       summary: Exchange service national-id/identity/verify
-      description: "Reachable only through the gateway (signature checked). Callers: registry [PARENT_SIGN_IN]
-        receives valid, full_name"
+      description: "Reachable only through the gateway (signature checked). Callers: registry [PARENT_SIGN_IN,
+        PARENT_SELF_SERVICE] receives valid, full_name, full_name_kh, dob, gender, document_status,
+        issued_date, expired_date, person_id, address, address_kh, data_source"
       tags:
         - exchange
       requestBody:

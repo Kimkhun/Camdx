@@ -28,31 +28,78 @@ function PortalPhoto({ name, className }: { name: string; className: string }) {
 
 function AgencyHub() {
   const { t } = useI18n();
+  const top = PARTICIPATING_AGENCIES.slice(0, 3);
+  const bottom = PARTICIPATING_AGENCIES.slice(3, 5);
 
   return (
-    <figure className="flex flex-1 flex-col justify-center rounded-2xl border border-border bg-surface px-4 py-4">
-      <div className="relative isolate mx-auto w-full max-w-72">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-1/6 inset-y-8 -z-10">
-          <div className="absolute inset-y-0 left-1/2 w-px bg-primary-200" />
-          <div className="absolute inset-x-0 top-0 h-6 rounded-b-xl border-x border-b border-primary-200" />
-          <div className="absolute inset-x-0 bottom-0 h-6 rounded-t-xl border-x border-t border-primary-200" />
+    <Link
+      to="/exchange"
+      className="group flex flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-2xs transition hover:border-primary-300"
+    >
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <ArchitectureCrest kind="camdx" className="h-7 w-7 p-1" />
+          <span className="text-xs font-bold tracking-wide text-[#596579] uppercase">{t('footer.archTitle2')}</span>
         </div>
-        <ul className="grid grid-cols-3 grid-rows-[2.5rem_3rem_2.5rem] justify-items-center gap-y-4">
-          {PARTICIPATING_AGENCIES.map(({ agency, nameKey }, index) => (
-            <li key={agency} className={index < 3 ? 'row-start-1' : index === 3 ? 'col-start-1 row-start-3' : 'col-start-3 row-start-3'}>
-              <span aria-hidden="true">
-                <AgencyCrest agency={agency} className="h-10 w-10" />
-              </span>
-              <span className="sr-only">{t(nameKey)}</span>
-            </li>
-          ))}
-        </ul>
-        <div className="absolute top-1/2 left-1/2 flex w-44 max-w-[80%] -translate-1/2 items-center justify-center rounded-lg border border-primary-200 bg-primary-50 px-3 py-2.5 sm:w-48">
-          <BrandWordmark />
+        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-primary-50 px-2.5 py-0.5 text-[11px] font-semibold text-primary-700">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+          {t('home.exchangePillFlow')}
+        </span>
+      </div>
+
+      {/* Symmetric 3-top + 2-bottom star topology directly into the central hub (zero dangling lines) */}
+      <div className="relative mx-auto w-full max-w-[310px] py-1">
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 320 168"
+          className="pointer-events-none absolute inset-0 h-full w-full"
+          preserveAspectRatio="none"
+        >
+          {/* Top 3 spokes: left (53,24), center (160,24), right (267,24) -> hub (160,84) */}
+          <path d="M 53 28 V 52 Q 53 62 63 62 H 140 Q 150 62 150 72 V 84" fill="none" stroke="#93C5FD" strokeWidth="1.75" />
+          <path d="M 160 28 V 84" fill="none" stroke="#93C5FD" strokeWidth="1.75" />
+          <path d="M 267 28 V 52 Q 267 62 257 62 H 180 Q 170 62 170 72 V 84" fill="none" stroke="#93C5FD" strokeWidth="1.75" />
+          {/* Bottom 2 symmetric spokes: bottom-left (92,140), bottom-right (228,140) -> hub (160,84) */}
+          <path d="M 92 140 V 116 Q 92 106 102 106 H 140 Q 150 106 150 96 V 84" fill="none" stroke="#93C5FD" strokeWidth="1.75" />
+          <path d="M 228 140 V 116 Q 228 106 218 106 H 180 Q 170 106 170 96 V 84" fill="none" stroke="#93C5FD" strokeWidth="1.75" />
+        </svg>
+
+        <div className="relative flex flex-col justify-between gap-3.5">
+          {/* Top 3 agencies */}
+          <ul className="grid grid-cols-3 justify-items-center">
+            {top.map(({ agency, nameKey }) => (
+              <li key={agency} title={t(nameKey)} className="flex flex-col items-center">
+                <AgencyCrest agency={agency} className="h-11 w-11 ring-white" />
+                <span className="sr-only">{t(nameKey)}</span>
+              </li>
+            ))}
+          </ul>
+
+          {/* Center hub wordmark */}
+          <div className="mx-auto flex w-48 max-w-[85%] items-center justify-center rounded-xl border border-primary-200 bg-primary-50 px-3.5 py-2 shadow-xs transition group-hover:border-primary-300">
+            <BrandWordmark />
+          </div>
+
+          {/* Bottom 2 symmetric agencies */}
+          <ul className="mx-auto grid w-[72%] grid-cols-2 justify-items-center">
+            {bottom.map(({ agency, nameKey }) => (
+              <li key={agency} title={t(nameKey)} className="flex flex-col items-center">
+                <AgencyCrest agency={agency} className="h-11 w-11 ring-white" />
+                <span className="sr-only">{t(nameKey)}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
-      <figcaption className="mt-2 text-center text-sm text-ink-secondary">{t('footer.archSub1')}</figcaption>
-    </figure>
+
+      <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E2E8F0] pt-3 text-xs">
+        <span className="font-semibold text-[#4A5568]">{t('footer.archSub1')}</span>
+        <span className="inline-flex items-center gap-1 font-semibold text-primary-600 group-hover:underline">
+          {t('home.openConsole')}
+          <Icon name="arrow" className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+        </span>
+      </div>
+    </Link>
   );
 }
 
@@ -228,19 +275,61 @@ export default function Home() {
               </Link>
             </div>
 
-            <div className="flex flex-col gap-4 sm:col-span-2 lg:col-span-1">
-              <div className="flex flex-1 flex-col rounded-2xl border border-border bg-surface p-5">
-                <p className="mb-3 text-sm font-semibold">{t('footer.collaboration')}</p>
-                <ul className="grid flex-1 content-center gap-3">
-                  {PARTICIPATING_AGENCIES.map(({ agency, nameKey, roleKey }) => (
-                    <li key={agency} className="flex items-center gap-3">
-                      <AgencyCrest agency={agency} className="h-10 w-10 shrink-0" />
-                      <span className="min-w-0">
-                        <span className="block text-sm font-semibold text-ink-strong">{t(nameKey)}</span>
-                        <span className="block text-xs text-ink-secondary">{t(roleKey)}</span>
-                      </span>
-                    </li>
-                  ))}
+            <div className="flex flex-col sm:col-span-2 lg:col-span-1">
+              <div className="flex flex-1 flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-2xs">
+                <div className="border-b border-[#E2E8F0] bg-[#FAFBFD] px-5 py-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-base font-bold text-[#1D1D1F]">{t('footer.collaboration')}</h3>
+                    <span className="rounded-full bg-primary-50 px-2.5 py-0.5 text-xs font-bold text-primary-700 tabular-nums">
+                      {PARTICIPATING_AGENCIES.length}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-[#596579]">{t('home.collaborationSub')}</p>
+                </div>
+
+                <ul className="flex flex-1 flex-col divide-y divide-[#E2E8F0]">
+                  {PARTICIPATING_AGENCIES.map(({ agency, nameKey, roleKey, to }) => {
+                    const rowContent = (
+                      <>
+                        <div className="flex min-w-0 items-center gap-3">
+                          <AgencyCrest agency={agency} className="h-10 w-10 shrink-0" />
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-bold text-[#1D1D1F] group-hover:text-primary-600">
+                              {t(nameKey)}
+                            </span>
+                            <span className="block truncate text-xs text-[#596579]">{t(roleKey)}</span>
+                          </span>
+                        </div>
+                        {to ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary-50 px-2.5 py-1 text-xs font-semibold text-primary-700 transition group-hover:bg-primary-100">
+                            {t('common.open')}
+                            <Icon name="chevronRight" className="h-3.5 w-3.5" />
+                          </span>
+                        ) : (
+                          <span className="inline-flex shrink-0 items-center rounded-full bg-[#F1F5F9] px-2.5 py-1 text-[11px] font-semibold text-[#596579]">
+                            {t('home.apiServiceTag')}
+                          </span>
+                        )}
+                      </>
+                    );
+
+                    return (
+                      <li key={agency} className="flex flex-1">
+                        {to ? (
+                          <Link
+                            to={to}
+                            className="group flex min-h-[56px] w-full items-center justify-between gap-3 px-5 py-3 transition hover:bg-primary-50/40"
+                          >
+                            {rowContent}
+                          </Link>
+                        ) : (
+                          <div className="flex min-h-[56px] w-full items-center justify-between gap-3 px-5 py-3">
+                            {rowContent}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             </div>

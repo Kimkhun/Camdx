@@ -13,6 +13,8 @@ import ContentCopyRounded from '@mui/icons-material/ContentCopyRounded';
 import ContentPasteRounded from '@mui/icons-material/ContentPasteRounded';
 import DescriptionRounded from '@mui/icons-material/DescriptionRounded';
 import EmailRounded from '@mui/icons-material/EmailRounded';
+import Face3Rounded from '@mui/icons-material/Face3Rounded';
+import Face6Rounded from '@mui/icons-material/Face6Rounded';
 import FileUploadRounded from '@mui/icons-material/FileUploadRounded';
 import GavelRounded from '@mui/icons-material/GavelRounded';
 import HubRounded from '@mui/icons-material/HubRounded';
@@ -26,6 +28,7 @@ import LogoutRounded from '@mui/icons-material/LogoutRounded';
 import MenuRounded from '@mui/icons-material/MenuRounded';
 import PersonRounded from '@mui/icons-material/PersonRounded';
 import PhotoCameraRounded from '@mui/icons-material/PhotoCameraRounded';
+import PrintRounded from '@mui/icons-material/PrintRounded';
 import QrCode2Rounded from '@mui/icons-material/QrCode2Rounded';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
 import ScheduleRounded from '@mui/icons-material/ScheduleRounded';
@@ -62,10 +65,13 @@ const MUI_ICONS = {
   x: CloseRounded,
   logout: LogoutRounded,
   user: PersonRounded,
+  mother: Face3Rounded,
+  father: Face6Rounded,
   clock: ScheduleRounded,
   eye: VisibilityRounded,
   arrow: ArrowForwardRounded,
   file: DescriptionRounded,
+  print: PrintRounded,
   refresh: RefreshRounded,
   alert: WarningAmberRounded,
   info: InfoRounded,

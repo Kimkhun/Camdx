@@ -4,7 +4,7 @@
 # the web proxy — one agency cannot even resolve another agency's hostname.
 
 x-app: &app
-  image: born-registered-app
+  image: ${CAMDX_APP_IMAGE:-born-registered-app}
   pull_policy: never
   restart: unless-stopped
   security_opt: [no-new-privileges:true]
@@ -62,7 +62,7 @@ services:
     networks: [net_gateway, net_hospital, net_registry, net_national_id, net_idpoor, net_nsaf]
 
   keygen:
-    image: born-registered-app
+    image: ${CAMDX_APP_IMAGE:-born-registered-app}
     build: .
     command: [node, deploy/setup-keys.ts]
     environment: { KEYS_ROOT: /keys }
@@ -170,6 +170,7 @@ services:
     networks: [net_nsaf]
 
   web:
+    image: ${CAMDX_WEB_IMAGE:-born-registered-web}
     build: ./web
     restart: unless-stopped
     security_opt: [no-new-privileges:true]

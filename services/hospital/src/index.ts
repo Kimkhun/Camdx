@@ -12,6 +12,7 @@ import { ACCESS_SCHEMA, exchangeClient, exposeAccessLog, loadMember, provider, r
 import { maskId } from '../../../shared/src/mask.ts';
 import { sandboxFromEnv } from '../../../shared/src/sandbox/cache.ts';
 import { demoMothers, linkDemos } from '../../../shared/src/sandbox/demo.ts';
+import { resolveFamilyLinks, sandboxBirthplace } from '../../../shared/src/sandbox/family-links.ts';
 import { findBirthNotice } from '../../../shared/src/sandbox/link.ts';
 import { NATIONAL_ID_PATTERN } from '../../../shared/src/sandbox/mapping.ts';
 import { buildSeed, khDate, newBabyRef, newTrackingNumber } from '../../../shared/src/seed.ts';
@@ -49,12 +50,15 @@ const db = await connectDb(NAME, `
   ALTER TABLE births ADD COLUMN IF NOT EXISTS father_nationality TEXT;
   ALTER TABLE births ADD COLUMN IF NOT EXISTS father_dob DATE;
   ALTER TABLE births ADD COLUMN IF NOT EXISTS father_place_of_birth TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS mother_name_kh TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS father_name_kh TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS baby_name_kh TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS mother_id_address TEXT;
+  ALTER TABLE births ADD COLUMN IF NOT EXISTS father_id_address TEXT;
   CREATE TABLE IF NOT EXISTS deliveries (
     event_id UUID NOT NULL, agency TEXT NOT NULL, status TEXT NOT NULL, error TEXT, attempts INT NOT NULL DEFAULT 0,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (event_id, agency));
-  CREATE TABLE IF NOT EXISTS deaths (
-    death_event_id UUID PRIMARY KEY, facility_code TEXT NOT NULL, created_by TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    deceased_national_id TEXT NOT NULL, deceased_name TEXT NOT NULL, died_on DATE NOT NULL, village_code TEXT NOT NULL, cause TEXT);
+  DROP TABLE IF EXISTS deaths;
   ${ACCESS_SCHEMA}
 `);
 const geo = loadGeo(env('DATA_DIR'), NAME);
@@ -65,7 +69,19 @@ const call = exchangeClient(member);
 const AGENCIES = ['registry'] as const;
 type Agency = (typeof AGENCIES)[number];
 
+const seedFamilies = buildSeed(geo).families;
 const facilityList = buildSeed(geo).facilities;
+
+const localAddressFor = (nationalId: string | null | undefined): { address: string | null; address_kh: string | null } => {
+  if (!nationalId) return { address: null, address_kh: null };
+  const f = seedFamilies.find((x) => x.national_id === nationalId || x.father_national_id === nationalId);
+  if (!f) return { address: null, address_kh: null };
+  const v = f.village;
+  return {
+    address: `${v.village_name}, ${v.commune_name}, ${v.district_name}, ${v.province_name}, Cambodia`,
+    address_kh: `${[v.village_name_kh || v.village_name, v.commune_name_kh || v.commune_name, v.district_name_kh || v.district_name, v.province_name_kh || v.province_name].join(', ')}, កម្ពុជា`,
+  };
+};
 
 // Organizer sandbox (read-only). The hospital reads MOH birth notices and, in demo mode, picks demo mothers.
 const sandbox = sandboxFromEnv(NAME, ['people', 'identityDocuments', 'households', 'residences', 'civilRecords', 'birthNotices', 'facilities', 'geoAreas', 'idpoor', 'serviceApplications']);
@@ -82,9 +98,15 @@ async function seed() {
   await insertRows(db, 'births', births.map((b) => ({
     birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, facility_code: b.facility.code,
     created_by: b.facility.code === 'DEMO-HF-01' ? 'nurse.sophea' : 'nurse.vanna', created_at: b.recorded_at,
-    baby_name: b.baby_name, baby_sex: b.baby_sex, born_at: b.born_at, weight_grams: b.weight_grams,
-    mother_national_id: b.family.national_id, mother_name: b.family.mother_name, mother_dob: b.family.id_valid ? b.family.mother_dob : null,
-    mother_id_verified: b.family.id_valid, father_name: b.family.father_name, village_code: b.family.village.village_code, consent_given: true,
+    baby_name: b.baby_name, baby_name_kh: b.baby_name_kh, baby_sex: b.baby_sex, born_at: b.born_at, weight_grams: b.weight_grams,
+    mother_national_id: b.family.national_id, mother_name: b.family.mother_name, mother_name_kh: b.family.mother_name_kh,
+    mother_dob: b.family.id_valid ? b.family.mother_dob : null,
+    mother_id_verified: b.family.id_valid, father_name: b.family.father_name, father_name_kh: b.family.father_name_kh,
+    father_national_id: b.family.father_national_id, village_code: b.family.village.village_code, consent_given: true,
+    mother_id_address: `${b.family.village.village_name}, ${b.family.village.commune_name}, ${b.family.village.district_name}, ${b.family.village.province_name}, Cambodia`,
+    father_id_address: b.family.father_national_id
+      ? `${b.family.village.village_name}, ${b.family.village.commune_name}, ${b.family.village.district_name}, ${b.family.village.province_name}, Cambodia`
+      : null,
     tracking_number: b.tracking_number, facility_type: b.facility.type, place_of_birth_type: b.place_of_birth_type,
     place_village_code: b.place_village_code, birth_type: b.birth_type, attendant_type: b.attendant_type,
     mother_phone: b.family.mother_phone, father_phone: b.family.father_phone, parents_married: b.family.marriage !== 'none',
@@ -113,9 +135,12 @@ function payloadFor(agency: Agency, b: any) {
         body: {
           // No weight_grams: the registry does not need it. It stays in the hospital's own copy of the notice.
           event,
-          birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, baby_name: b.baby_name, baby_sex: b.baby_sex, born_at,
-          mother_national_id: b.mother_national_id, mother_name: b.mother_name, mother_dob: b.mother_dob,
-          mother_id_verified: b.mother_id_verified, father_name: b.father_name, village_code: b.village_code,
+          birth_event_id: b.birth_event_id, baby_ref: b.baby_ref, baby_name: b.baby_name, baby_name_kh: b.baby_name_kh ?? null,
+          baby_sex: b.baby_sex, born_at,
+          mother_national_id: b.mother_national_id, mother_name: b.mother_name, mother_name_kh: b.mother_name_kh ?? null,
+          mother_dob: b.mother_dob, mother_id_verified: b.mother_id_verified,
+          father_name: b.father_name, father_name_kh: b.father_name_kh ?? null, father_national_id: b.father_national_id ?? null,
+          village_code: b.village_code,
           facility_code: b.facility_code, facility_name: facility(b.facility_code).name, consent_given: b.consent_given,
           // Prakas 4772, Praka 4: the rest of the notice of live birth.
           tracking_number: b.tracking_number, facility_type: b.facility_type, place_of_birth_type: b.place_of_birth_type,
@@ -126,7 +151,8 @@ function payloadFor(agency: Agency, b: any) {
           parents_married: b.parents_married, paternity_acknowledged: b.paternity_acknowledged,
           // Sandbox ids when this birth was linked to an existing MOH birth notice (feature C); null otherwise.
           sandbox_birth_notice_id: b.sandbox_birth_notice_id ?? null, sandbox_child_id: b.sandbox_child_id ?? null,
-          // Live birth record (Prakas 3068) details the family gave the nurse; null when not given.
+          // Live birth record (Prakas 3068) and National ID registered addresses
+          mother_id_address: b.mother_id_address ?? null, father_id_address: b.father_id_address ?? null,
           mother_place_of_birth: b.mother_place_of_birth ?? null, father_nationality: b.father_nationality ?? null,
           father_dob: b.father_dob ? khDate(b.father_dob) : null, father_place_of_birth: b.father_place_of_birth ?? null,
         },
@@ -165,8 +191,8 @@ async function ownBirth(session: Session, id: string) {
 const app = createApp(NAME);
 const auth = staffAuth(app, db, { prefix: '/api/hospital', role: 'nurse', kind: 'nurse' });
 const nationalId = z.string().trim().toUpperCase().regex(NATIONAL_ID_PATTERN, 'national ID: 9 to 12 digits, or a sandbox number like DOC-0184');
-const namePart = z.string().trim().min(1).max(40).regex(/^[\p{L}\p{M}' .-]+$/u, 'letters only');
-const name = z.string().trim().min(2).max(60).regex(/^[\p{L}\p{M}' .-]+$/u, 'letters only');
+const namePart = z.string().trim().min(1).max(40).regex(/^[\p{L}\p{M}\u200B\u200C\u200D' .-]+$/u, 'letters only');
+const name = z.string().trim().min(2).max(60).regex(/^[\p{L}\p{M}\u200B\u200C\u200D' .-]+$/u, 'letters only');
 
 // The hospital's catchment: villages in the provinces the demo hospitals serve (not all ~14,500 in Cambodia).
 const demoCommuneCodes = geo.demoCommunes.map((c) => c[0].commune_code);
@@ -218,6 +244,51 @@ app.post('/api/hospital/birth-notice-lookup', { preHandler: limit(30) }, async (
   return { ...dataSource(), match: sandbox.active() ? findBirthNotice(sandbox.data(), { mother: sandboxPerson(input.mother_national_id), father: sandboxPerson(input.father_national_id) }) : null };
 });
 
+app.post('/api/hospital/parent-links', { preHandler: limit(30) }, async (req) => {
+  const session = await auth.require(req);
+  const input = z.strictObject({
+    mother_national_id: nationalId.nullable().optional(),
+    father_national_id: nationalId.nullable().optional(),
+  }).refine((v) => !!(v.mother_national_id || v.father_national_id), {
+    message: "give the mother's or the father's ID number",
+  }).parse(req.body);
+  lookupsPerNurse(session.subject);
+  const motherId = input.mother_national_id ?? null;
+  const fatherId = input.father_national_id ?? null;
+  if (!sandbox.active()) {
+    const mAddr = localAddressFor(motherId);
+    const fAddr = localAddressFor(fatherId);
+    return {
+      ...dataSource(),
+      marriage: null,
+      unregistered_spouse: null,
+      household_id: null,
+      mother_place_of_birth: null,
+      mother_address: mAddr.address,
+      mother_address_kh: mAddr.address_kh,
+      father_address: fAddr.address,
+      father_address_kh: fAddr.address_kh,
+    };
+  }
+  const today = khDate(Date.now());
+  const motherLinks = motherId ? resolveFamilyLinks(sandbox.data(), motherId, today, { includeSpouseNationalId: true }) : null;
+  const fatherLinks = fatherId ? resolveFamilyLinks(sandbox.data(), fatherId, today, { includeSpouseNationalId: true }) : null;
+  const linkedSpouse = motherLinks?.marriage?.spouse ?? motherLinks?.unregistered_spouse;
+  const motherLocal = localAddressFor(motherId);
+  const fatherLocal = localAddressFor(fatherId);
+  return {
+    ...dataSource(),
+    marriage: motherLinks?.marriage ?? null,
+    unregistered_spouse: motherLinks?.unregistered_spouse ?? null,
+    household_id: motherLinks?.household?.household_id ?? fatherLinks?.household?.household_id ?? null,
+    mother_place_of_birth: sandboxBirthplace(sandbox.data(), motherLinks?.self?.person_id),
+    mother_address: motherLinks?.self?.address ?? motherLocal.address,
+    mother_address_kh: motherLinks?.self?.address_kh ?? motherLocal.address_kh,
+    father_address: fatherLinks?.self?.address ?? linkedSpouse?.address ?? fatherLocal.address,
+    father_address_kh: fatherLinks?.self?.address_kh ?? linkedSpouse?.address_kh ?? fatherLocal.address_kh,
+  };
+});
+
 // Demo mode only: mothers taken from the organizer's sandbox, so the form can be filled with one tap.
 // When the sandbox is off or unreachable the page uses its own local demo families instead.
 app.get('/api/hospital/demo-mothers', async (req) => {
@@ -240,13 +311,16 @@ const birthBody = z.strictObject({
   mother_last_name: namePart.nullable().default(null),
   mother_dob: z.iso.date().nullable().default(null),
   mother_name: name.nullable().default(null), // older clients: one field, "Family Given"
+  mother_name_kh: name.nullable().default(null),
   mother_phone: phone.nullable().default(null),
   baby_sex: z.enum(['F', 'M']),
   born_at: z.iso.datetime(),
   weight_grams: z.number().int().min(300).max(7000),
   baby_name: name.nullable(),
+  baby_name_kh: name.nullable().default(null),
   father_name: name.nullable(),
-  father_national_id: nationalId.nullable().default(null), // optional; only to find an existing MOH birth notice
+  father_name_kh: name.nullable().default(null),
+  father_national_id: nationalId.nullable().default(null), // optional; links father in parent portal & finds MOH birth notice
   father_phone: phone.nullable().default(null),
   village_code: z.string().max(40),
   place_of_birth_type: z.enum(['facility', 'home', 'other']).default('facility'),
@@ -258,7 +332,9 @@ const birthBody = z.strictObject({
   attendant_other: otherText,
   parents_married: z.boolean().nullable().default(null),
   paternity_acknowledged: z.boolean().default(false),
-  // Live birth record (Prakas 3068): optional, whatever the family can tell the nurse.
+  // Live birth record (Prakas 3068) and parent National ID addresses
+  mother_id_address: z.string().trim().max(180).nullable().default(null),
+  father_id_address: z.string().trim().max(180).nullable().default(null),
   mother_place_of_birth: z.string().trim().max(100).nullable().default(null),
   father_nationality: z.enum(['khmer', 'undetermined']).nullable().default(null),
   father_dob: z.iso.date().nullable().default(null),
@@ -325,9 +401,10 @@ app.post('/api/hospital/births', async (req) => {
     const linked = match?.kind === 'link' ? match : null;
     await insertRows(db, 'births', [{
       birth_event_id: id, submission_id: input.submission_id, baby_ref: newBabyRef(id), facility_code: session.scope, created_by: session.subject,
-      baby_name: input.baby_name, baby_sex: input.baby_sex, born_at: input.born_at, weight_grams: input.weight_grams,
-      mother_national_id: input.mother_national_id, mother_name: motherName,
-      mother_dob: verified ? input.mother_dob : null, mother_id_verified: verified, father_name: input.father_name,
+      baby_name: input.baby_name, baby_name_kh: input.baby_name_kh, baby_sex: input.baby_sex, born_at: input.born_at, weight_grams: input.weight_grams,
+      mother_national_id: input.mother_national_id, mother_name: motherName, mother_name_kh: input.mother_name_kh,
+      mother_dob: verified ? input.mother_dob : null, mother_id_verified: verified,
+      father_name: input.father_name, father_name_kh: input.father_name ? input.father_name_kh : null,
       village_code: input.village_code, consent_given: input.consent_given,
       tracking_number: newTrackingNumber(id, input.born_at), facility_type: facility(session.scope).type,
       place_of_birth_type: input.place_of_birth_type, place_of_birth_other: input.place_of_birth_other, place_village_code: input.place_village_code,
@@ -338,6 +415,8 @@ app.post('/api/hospital/births', async (req) => {
       sandbox_mother_id: sandboxPerson(input.mother_national_id),
       sandbox_child_id: linked?.child_id ?? null, sandbox_birth_notice_id: linked?.notice_id ?? null,
       mother_place_of_birth: input.mother_place_of_birth || null,
+      mother_id_address: input.mother_id_address || null,
+      father_id_address: input.father_name ? input.father_id_address || null : null,
       father_nationality: input.father_name ? input.father_nationality : null,
       father_dob: input.father_name ? input.father_dob : null,
       father_place_of_birth: input.father_name ? input.father_place_of_birth || null : null,
@@ -368,8 +447,10 @@ app.get('/api/hospital/births', async (req) => {
   const status = await deliveriesFor(rows.map((r) => r.birth_event_id));
   return {
     items: rows.map((r) => ({
-      id: r.birth_event_id, baby_ref: r.baby_ref, tracking_number: r.tracking_number, baby_name: r.baby_name, baby_sex: r.baby_sex, born_at: r.born_at,
-      mother_name: r.mother_name, mother_id_masked: maskId(r.mother_national_id), mother_id_verified: r.mother_id_verified,
+      id: r.birth_event_id, baby_ref: r.baby_ref, tracking_number: r.tracking_number,
+      baby_name: r.baby_name, baby_name_kh: r.baby_name_kh ?? null, baby_sex: r.baby_sex, born_at: r.born_at,
+      mother_name: r.mother_name, mother_name_kh: r.mother_name_kh ?? null,
+      mother_id_masked: maskId(r.mother_national_id), mother_id_verified: r.mother_id_verified,
       created_at: r.created_at, deliveries: status(r.birth_event_id),
     })),
   };
@@ -383,45 +464,11 @@ app.post('/api/hospital/births/:id/retry', async (req) => {
   return { deliveries: (await deliveriesFor([birth.birth_event_id]))(birth.birth_event_id) };
 });
 
-// ---- Death notification (same pattern). The cause of death stays in the hospital's database. ----
-const deathBody = z.strictObject({
-  deceased_national_id: nationalId,
-  deceased_name: name,
-  died_on: z.iso.date(),
-  village_code: z.string().max(40),
-  cause: z.string().trim().max(200).nullable(),
-});
-
-async function deliverDeath(deathId: string, userId: string) {
-  const { rows } = await db.query('SELECT * FROM deaths WHERE death_event_id=$1', [deathId]);
-  const d = rows[0];
-  const result = await call('registry/death-notifications', {
-    death_event_id: d.death_event_id, deceased_national_id: d.deceased_national_id, deceased_name: d.deceased_name,
-    died_on: d.died_on, village_code: d.village_code, facility_name: facility(d.facility_code).name,
-  }, { purpose: 'CIVIL_REGISTRATION', userId });
-  await db.query(
-    `INSERT INTO deliveries (event_id, agency, status, error, attempts) VALUES ($1,'registry',$2,$3,1)
-     ON CONFLICT (event_id, agency) DO UPDATE SET status=$2, error=$3, attempts=deliveries.attempts+1, updated_at=now()`,
-    [deathId, result.ok ? 'delivered' : 'failed', result.error ?? null],
-  );
-  return result.ok;
-}
-
-app.post('/api/hospital/deaths', async (req) => {
-  const session = await auth.require(req);
-  const input = deathBody.parse(req.body);
-  if (!geo.village(input.village_code)) throw new HttpError(400, 'unknown village code');
-  if (input.died_on > khDate(Date.now())) throw new HttpError(400, 'date of death cannot be in the future');
-  const id = randomUUID();
-  await insertRows(db, 'deaths', [{ death_event_id: id, facility_code: session.scope, created_by: session.subject, ...input }]);
-  return { id, delivered: await deliverDeath(id, `hospital:${session.subject}`) };
-});
-
 const expose = provider(app, member);
 exposeAccessLog(expose, db);
 sandboxStatusRoute(app, member, sandbox);
 resettable(app, member, async () => {
-  await db.query('TRUNCATE births, deliveries, deaths, access_log');
+  await db.query('TRUNCATE births, deliveries, access_log');
   await seed();
 });
 

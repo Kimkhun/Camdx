@@ -77,7 +77,7 @@ async function householdOf(nationalId: string): Promise<{ ref: string; source: '
       return h ? { ref: h.household_id, source: 'sandbox', valid_until: h.valid_until } : null;
     }
   }
-  const { rows } = await db.query("SELECT 1 FROM households WHERE national_id=$1 AND status IN ('poor','vulnerable') AND deceased_on IS NULL", [nationalId]);
+  const { rows } = await db.query("SELECT 1 FROM households WHERE national_id=$1 AND status IN ('poor','vulnerable')", [nationalId]);
   return rows[0] ? { ref: nationalId, source: 'local', valid_until: null } : null;
 }
 
@@ -120,11 +120,6 @@ expose('household-member/status', z.strictObject({ birth_event_id: z.uuid() }), 
     valid = sandbox.data().idpoor?.find((c) => c.household_id === r.household_ref && c.status === 'ELIGIBLE')?.valid_until ?? null;
   }
   return { added: true, added_on: r.added_on, card_valid_until: valid, data_source: r.data_source };
-});
-
-expose('death-registered', z.strictObject({ national_id: nationalId, registered_on: z.iso.date() }), async (input) => {
-  await db.query('UPDATE households SET deceased_on=$2 WHERE national_id=$1', [input.national_id, input.registered_on]);
-  return { received: true };
 });
 
 exposeAccessLog(expose, db);

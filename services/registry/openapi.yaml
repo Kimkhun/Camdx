@@ -227,6 +227,7 @@ paths:
               additionalProperties: false
               properties:
                 baby_name: {}
+                baby_name_kh: {}
                 baby_sex: {}
                 date_of_birth: {}
                 reason: {}
@@ -256,9 +257,9 @@ paths:
           description: Not signed in
         "403":
           description: Not allowed
-  /api/registry/deaths:
-    get:
-      summary: Death notifications for your commune
+  /api/registry/parent/camdigikey/start:
+    post:
+      summary: "Mock CamDigiKey: create a 5-minute QR challenge"
       tags:
         - people
       responses:
@@ -268,18 +269,33 @@ paths:
           description: Not signed in
         "403":
           description: Not allowed
-  /api/registry/deaths/{id}/approve:
+  /api/registry/parent/camdigikey/approve:
     post:
-      summary: Register a death
+      summary: "Demo mode only: bypass QR scan and sign in as a linked parent"
       tags:
         - people
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                challenge_id: {}
+                national_id: {}
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/parent/demo-accounts:
+    get:
+      summary: "Demo mode only: list demo parents (mothers and fathers) with sandbox family links"
+      tags:
+        - people
       responses:
         "200":
           description: OK
@@ -342,6 +358,18 @@ paths:
           description: Not signed in
         "403":
           description: Not allowed
+  /api/registry/parent/profile:
+    get:
+      summary: Signed-in parent National ID profile and MOI/MOH family links
+      tags:
+        - people
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
   /api/registry/parent/logout:
     post:
       summary: Sign out
@@ -356,9 +384,37 @@ paths:
           description: Not allowed
   /api/registry/parent/children:
     get:
-      summary: Own children and certificates
+      summary: Own children and certificates (both linked parents)
       tags:
         - people
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not signed in
+        "403":
+          description: Not allowed
+  /api/registry/parent/children/{id}/confirm:
+    post:
+      summary: Confirm the current birth details as a linked parent
+      tags:
+        - people
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                confirmation_token: {}
       responses:
         "200":
           description: OK
@@ -406,7 +462,7 @@ paths:
           description: Not allowed
   /api/registry/parent/children/{id}/name:
     post:
-      summary: Add a missing name
+      summary: Add a missing name (Latin and optional Khmer)
       tags:
         - people
       parameters:
@@ -425,6 +481,7 @@ paths:
               additionalProperties: false
               properties:
                 name: {}
+                name_kh: {}
       responses:
         "200":
           description: OK
@@ -484,13 +541,17 @@ paths:
                 birth_event_id: {}
                 baby_ref: {}
                 baby_name: {}
+                baby_name_kh: {}
                 baby_sex: {}
                 born_at: {}
                 mother_national_id: {}
                 mother_name: {}
+                mother_name_kh: {}
                 mother_dob: {}
                 mother_id_verified: {}
                 father_name: {}
+                father_name_kh: {}
+                father_national_id: {}
                 village_code: {}
                 facility_code: {}
                 facility_name: {}
@@ -510,6 +571,8 @@ paths:
                 paternity_acknowledged: {}
                 sandbox_birth_notice_id: {}
                 sandbox_child_id: {}
+                mother_id_address: {}
+                father_id_address: {}
                 mother_place_of_birth: {}
                 father_nationality: {}
                 father_dob: {}
@@ -538,34 +601,6 @@ paths:
               additionalProperties: false
               properties:
                 birth_event_id: {}
-      responses:
-        "200":
-          description: Only the fields the policy allows
-        "401":
-          description: Not signed by the gateway
-        "403":
-          description: Policy does not allow it
-  /internal/death-notifications:
-    post:
-      summary: Exchange service registry/death-notifications
-      description: "Reachable only through the gateway (signature checked). Callers: hospital [CIVIL_REGISTRATION]
-        receives death_event_id, received"
-      tags:
-        - exchange
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              properties:
-                death_event_id: {}
-                deceased_national_id: {}
-                deceased_name: {}
-                died_on: {}
-                village_code: {}
-                facility_name: {}
       responses:
         "200":
           description: Only the fields the policy allows

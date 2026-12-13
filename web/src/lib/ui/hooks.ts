@@ -33,8 +33,10 @@ export function usePoll<T>(load: () => Promise<T>, ms: number, deps: unknown[] =
   const loader = useRef(load);
   loader.current = load;
   const generation = useRef(0);
+  const polling = useRef(false);
   const refresh = useCallback(async () => {
     const mine = ++generation.current;
+    polling.current = true;
     try {
       const result = await loader.current();
       if (mine === generation.current) {
@@ -42,16 +44,23 @@ export function usePoll<T>(load: () => Promise<T>, ms: number, deps: unknown[] =
         setError('');
       }
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) window.dispatchEvent(new Event('br:signed-out'));
-      else if (mine === generation.current) setError(e instanceof Error ? e : new Error());
+      if (mine === generation.current) {
+        if (e instanceof ApiError && e.status === 401) window.dispatchEvent(new Event('br:signed-out'));
+        else setError(e instanceof Error ? e : new Error());
+      }
+    } finally {
+      if (mine === generation.current) polling.current = false;
     }
   }, []);
   useEffect(() => {
     setData(undefined);
     void refresh();
-    if (!ms) return;
-    const timer = setInterval(refresh, ms);
-    return () => clearInterval(timer);
+    const timer = ms ? setInterval(() => { if (!polling.current) void refresh(); }, ms) : undefined;
+    return () => {
+      clearInterval(timer);
+      generation.current++;
+      polling.current = false;
+    };
   }, [ms, refresh, ...deps]);
   return { data, error: errorText(error, lang), refresh };
 }

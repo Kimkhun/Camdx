@@ -31,7 +31,7 @@ export function Button({
       {...props}
       disabled={props.disabled || busy}
       className={cx(
-        'inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-md px-4 py-2 text-base font-semibold leading-[1.2] transition-all duration-200 ease-in-out active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[40px]',
+        'inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg px-4 py-2 text-base font-semibold leading-[1.2] transition-all duration-200 ease-in-out active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[40px] md:text-sm',
         styles[variant],
         className,
       )}
@@ -64,16 +64,16 @@ export function Card({
   flush?: boolean;
 }) {
   return (
-    <section className={cx('min-w-0 rounded-lg border border-[#E2E8F0] bg-white shadow-2xs', flush && 'overflow-hidden', className)}>
+    <section className={cx('min-w-0 rounded-2xl border border-[#E2E8F0] bg-white shadow-2xs', flush && 'overflow-hidden', className)}>
       {(title || action || subtitle) && (
         <header
           className={cx(
             'flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] bg-white px-5 py-4 sm:px-6',
-            !flush && 'rounded-t-lg',
+            !flush && 'rounded-t-2xl',
           )}
         >
           <div className="min-w-0">
-            <h2 className="flex items-center gap-2 text-base font-bold text-[#2D3748]">
+            <h2 className="flex items-center gap-2 text-base font-bold text-[#1D1D1F]">
               {icon && <Icon name={icon} className="h-[18px] w-[18px] shrink-0 text-primary-500" />}
               <span>{title}</span>
             </h2>
@@ -129,7 +129,7 @@ export function Alert({ tone = 'blue', title, children }: { tone?: Tone; title?:
   return (
     <div
       role={tone === 'red' ? 'alert' : 'status'}
-      className={cx('rise flex gap-2.5 rounded-lg border-l-4 px-4 py-3 text-sm ring-1 ring-inset', tones[tone], bars[tone])}
+      className={cx('rise flex gap-2.5 rounded-xl border-l-4 px-4 py-3 text-sm ring-1 ring-inset', tones[tone], bars[tone])}
     >
       <Icon name={icon} className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2.2} />
       <div className="min-w-0">
@@ -159,13 +159,13 @@ export function Stat({
       type={onClick ? 'button' : undefined}
       onClick={onClick}
       className={cx(
-        'min-h-[44px] rounded-lg border bg-white px-4 py-3 text-left shadow-2xs transition',
+        'min-h-[44px] rounded-xl border bg-white px-4 py-3 text-left shadow-2xs transition',
         active ? 'border-primary-500 ring-2 ring-primary-500/20' : 'border-[#E2E8F0]',
         onClick && 'cursor-pointer hover:border-primary-300 hover:bg-primary-50/40',
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-2xl font-bold text-[#2D3748] tabular-nums">{value}</span>
+        <span className="text-2xl font-bold text-[#1D1D1F] tabular-nums">{value}</span>
         <span className={cx('h-2.5 w-2.5 rounded-full', dots[tone])} aria-hidden="true" />
       </div>
       <div className="mt-0.5 text-xs font-semibold text-[#596579]">{label}</div>
@@ -186,7 +186,7 @@ export function SegmentedControl<T extends string>({
   return (
     <div
       role="tablist"
-      className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white p-1 shadow-2xs"
+      className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-[#E2E8F0] bg-white p-1 shadow-2xs"
     >
       {options.map((opt) => {
         const active = value === opt.value;
@@ -198,8 +198,8 @@ export function SegmentedControl<T extends string>({
             aria-selected={active}
             onClick={() => onChange(opt.value)}
             className={cx(
-              'inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-md px-3.5 py-1.5 text-sm font-semibold transition-all duration-200 ease-in-out md:min-h-[34px]',
-              active ? 'bg-primary-500 text-white shadow-2xs' : 'text-[#4A5568] hover:bg-[#EDF2F7] hover:text-[#2D3748]',
+              'inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-all duration-200 ease-in-out md:min-h-[34px]',
+              active ? 'bg-primary-500 text-white shadow-2xs' : 'text-[#4A5568] hover:bg-[#EDF2F7] hover:text-[#1D1D1F]',
             )}
           >
             <span>{opt.label}</span>

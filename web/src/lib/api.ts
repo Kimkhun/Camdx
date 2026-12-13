@@ -7,14 +7,14 @@ export class ApiError extends Error {
 }
 
 /** JSON request. Cookies are httpOnly; the CSRF token is sent as a header on every change. */
-export async function api<T = any>(path: string, options: { body?: object; csrf?: string; method?: string } = {}): Promise<T> {
+export async function api<T = any>(path: string, options: { body?: object; csrf?: string; method?: string; cache?: RequestCache } = {}): Promise<T> {
   const method = options.method ?? (options.body ? 'POST' : 'GET');
   const headers: Record<string, string> = {};
   if (method !== 'GET') headers['content-type'] = 'application/json';
   if (options.csrf) headers['x-csrf-token'] = options.csrf;
   let res: Response;
   try {
-    res = await fetch(path, { method, headers, body: method === 'GET' ? undefined : JSON.stringify(options.body ?? {}), credentials: 'same-origin' });
+    res = await fetch(path, { method, headers, body: method === 'GET' ? undefined : JSON.stringify(options.body ?? {}), credentials: 'same-origin', cache: options.cache });
   } catch {
     throw new ApiError(0, 'Cannot reach the server');
   }

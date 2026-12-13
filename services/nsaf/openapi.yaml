@@ -157,27 +157,3 @@ paths:
           description: Not signed by the gateway
         "403":
           description: Policy does not allow it
-  /internal/death-registered:
-    post:
-      summary: Exchange service nsaf/death-registered
-      description: "Reachable only through the gateway (signature checked). Callers: registry [BENEFIT_STOP]
-        receives received, stopped"
-      tags:
-        - exchange
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              properties:
-                birth_event_ids: {}
-                registered_on: {}
-      responses:
-        "200":
-          description: Only the fields the policy allows
-        "401":
-          description: Not signed by the gateway
-        "403":
-          description: Policy does not allow it

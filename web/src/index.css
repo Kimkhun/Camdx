@@ -50,10 +50,10 @@ body {
 
 @layer components {
   .field {
-    @apply mt-1.5 block min-h-[44px] w-full rounded-md border border-[#E2E8F0] bg-white px-3.5 py-2 text-base text-[#333333] shadow-xs transition-all duration-200 ease-in-out placeholder:text-[#596579] read-only:bg-[#f2f2f2] focus:border-primary-500 focus:ring-3 focus:ring-[#4299e1]/40 focus:outline-none md:min-h-[40px] md:text-sm;
+    @apply mt-1.5 block min-h-[44px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3.5 py-2 text-base text-[#1D1D1F] shadow-2xs transition-all duration-200 ease-in-out placeholder:text-[#596579] read-only:bg-[#F5F5F7] focus:border-primary-500 focus:ring-3 focus:ring-[#4299e1]/40 focus:outline-none md:min-h-[40px] md:text-sm;
   }
   .label {
-    @apply block text-sm font-semibold text-[#2D3748];
+    @apply block text-sm font-semibold text-[#1D1D1F];
   }
   .hint {
     @apply font-normal text-[#596579];
@@ -62,10 +62,25 @@ body {
     @apply px-4 py-3 text-left text-xs font-semibold tracking-wider whitespace-nowrap text-[#596579] uppercase;
   }
   .td {
-    @apply px-4 py-3 align-top text-sm text-[#333333];
+    @apply px-4 py-3 align-top text-sm text-[#1D1D1F];
   }
   .eyebrow {
     @apply text-xs font-semibold tracking-[0.08em] text-[#596579] uppercase;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+  body {
+    background: #ffffff !important;
+  }
+  header,
+  footer,
+  aside {
+    display: none !important;
   }
 }
 
