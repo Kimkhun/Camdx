@@ -101,8 +101,8 @@ jobs:
           ssh_opts=(
             -T -i "$ssh_dir/key"
             -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
-            -o UserKnownHostsFile="$ssh_dir/known_hosts" -o ConnectTimeout=60
-            -o ServerAliveInterval=15 -o ServerAliveCountMax=4
+            -o UserKnownHostsFile="$ssh_dir/known_hosts" -o ConnectTimeout=30
+            -o ServerAliveInterval=10 -o ServerAliveCountMax=3
           )
 
           run_ssh() {
@@ -131,6 +131,6 @@ jobs:
             rc=$?
           fi
           if [ "$rc" -eq 2 ]; then
-            echo "EC2 rejected the registry deployment request. Check the deploy launcher and pull main on EC2 before retrying." >&2
+            echo "EC2 rejected the deployment request. On EC2, run 'git pull --ff-only origin main' in ~/Camdx and ensure ~/.local/bin/camdx-deploy runs 'bash \"\$HOME/Camdx/deploy/lightsail-deploy.sh\"', then retry." >&2
           fi
           exit "$rc"
